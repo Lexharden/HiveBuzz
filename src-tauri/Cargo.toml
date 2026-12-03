@@ -2,6 +2,8 @@
 name = "hive-buzz"
 version = "0.6.1"
 description = "HiveBuzz: alertas, TTS y automatización para TikTok LIVE"
+license = "MIT"
+repository = "https://github.com/Lexharden/HiveBuzz"
 authors = ["HiveBuzz"]
 edition = "2021"
 

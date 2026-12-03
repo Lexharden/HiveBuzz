@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Configuración de artefactos para SignPath (ver README → «Firma de Windows con SignPath»).
+  El flujo `release` sube a SignPath un .zip con los instaladores de Windows (NSIS .exe y .msi) sin carpetas.
+  Si cambias esto, súbelo también en SignPath (Project → Artifact configurations) o configura el proyecto para leerlo del repositorio.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="*-setup.exe">
+      <authenticode-sign/>
+    </pe-file>
+    <msi-file path="*.msi">
+      <authenticode-sign/>
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

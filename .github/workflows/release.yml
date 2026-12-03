@@ -8,8 +8,12 @@
 #   TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD   firma del auto-update (opcional: sin ellos solo se omite el auto-update)
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID                          firma y notarización de macOS (opcional)
+#   SIGNPATH_API_TOKEN                                               token de API de SignPath (obligatorio si se activa SignPath)
 # Variables del repositorio:
 #   TAURI_UPDATER_PUBKEY        clave PÚBLICA del auto-update (la que imprime `bun tauri signer generate`); obligatoria si hay clave privada
+#   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG   firma Authenticode de Windows con SignPath (opcional;
+#                               sin SIGNPATH_ORGANIZATION_ID el job `sign-windows` se omite y los instaladores salen sin firmar)
+#   SIGNPATH_ARTIFACT_CONFIGURATION_SLUG   opcional: si se omite, SignPath usa la configuración por defecto del proyecto
 #   HIVEBUZZ_SPOTIFY_CLIENT_ID  Client ID de Spotify integrado (opcional; ver README)
 #   HIVEBUZZ_TWITCH_CLIENT_ID   botón «Entrar con Twitch» (opcional)
 #
@@ -186,10 +190,124 @@ jobs:
           includeUpdaterJson: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           args: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && '--config src-tauri/tauri.release.conf.json' || '' }} ${{ matrix.args }}
 
+  # Firma con Authenticode (SignPath Foundation) los instaladores de Windows que dejó `build` en el borrador, y repara lo que
+  # esa firma rompe: cambia los bytes del instalador, así que la firma minisign del auto-update (`.sig` y `latest.json`)
+  # deja de valer y se genera de nuevo. Solo se ejecuta si la variable SIGNPATH_ORGANIZATION_ID existe; ver README
+  # («Firma de Windows con SignPath») para dar de alta el proyecto y la configuración de artefactos.
+  # Limitación: se firma el instalador (.exe/.msi), no el `hive-buzz.exe` ni el sidecar que lleva dentro.
+  sign-windows:
+    needs: [prepare, build]
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read # SignPath comprueba que el artefacto sale de esta ejecución
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+
+      - name: Descargar los instaladores de Windows del borrador
+        shell: bash
+        run: |
+          mkdir -p unsigned
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" --paginate \
+            --jq '.[] | select(.name | test("\\.(exe|msi)$"; "i")) | "\(.id)\t\(.name)"' > installers.tsv
+          [ -s installers.tsv ] || { echo "::error::El borrador no tiene instaladores .exe ni .msi"; exit 1; }
+          while IFS=$'\t' read -r id name; do
+            echo "Descargando $name"
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "unsigned/$name"
+          done < installers.tsv
+
+      - name: Subir los instaladores sin firmar (SignPath los lee de aquí)
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Firmar con SignPath
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600 # la política de release puede pedir una aprobación manual
+          output-artifact-directory: signed
+
+      # Sin clave del auto-update no hay `.sig` ni `latest.json` que reparar.
+      - name: Firma del auto-update de los instaladores ya firmados
+        id: updater
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "Sin TAURI_SIGNING_PRIVATE_KEY: no hay auto-update que firmar."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for f in signed/*.exe signed/*.msi; do
+            [ -e "$f" ] || continue
+            echo "Firmando para el auto-update: $f"
+            bunx tauri signer sign "$f"
+            [ -s "$f.sig" ] || { echo "::error::No se generó $f.sig"; exit 1; }
+          done
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Reemplazar los archivos del borrador por los firmados
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+
+          # Sustituye un asset del borrador (si existe) por el archivo local del mismo nombre.
+          replace() {
+            local file="$1" name old
+            name="$(basename "$file")"
+            old="$(gh api "$api/$RELEASE_ID/assets?per_page=100" --paginate --jq ".[] | select(.name == \"$name\") | .id")"
+            [ -z "$old" ] || gh api -X DELETE "$api/assets/$old"
+            curl -fsS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$name" > /dev/null
+            echo "Reemplazado: $name"
+          }
+
+          for f in signed/*.exe signed/*.msi; do [ -e "$f" ] && replace "$f"; done
+
+          if [ "${{ steps.updater.outputs.enabled }}" = "true" ]; then
+            for f in signed/*.sig; do [ -e "$f" ] && replace "$f"; done
+
+            # latest.json: se descarga, se cambian las firmas de Windows y se vuelve a subir.
+            lid="$(gh api "$api/$RELEASE_ID/assets?per_page=100" --paginate --jq '.[] | select(.name == "latest.json") | .id')"
+            if [ -n "$lid" ]; then
+              mkdir -p manifest
+              gh api -H "Accept: application/octet-stream" "$api/assets/$lid" > manifest/latest.json
+              bun scripts/patch-latest-json.mjs manifest/latest.json signed
+              replace manifest/latest.json
+            else
+              echo "::warning::El borrador no tiene latest.json; solo se reemplazaron los instaladores."
+            fi
+          fi
+
   # Publica el release cuando todos los builds han subido sus archivos. Con GITHUB_TOKEN esto no dispara el flujo
   # `notify-web` por el evento `release`; ese aviso sale de su disparador `workflow_run`.
+  # `sign-windows` puede estar omitido (SignPath sin configurar), pero si se ejecuta y falla el release no se publica.
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, sign-windows]
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.sign-windows.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

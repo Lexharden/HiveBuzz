@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido
+- Licencia **MIT** (`LICENSE`).
+- El flujo de release puede **firmar los instaladores de Windows con SignPath** (opcional, gratis para open source; ver README). Los archivos del auto-update se regeneran tras la firma.
+
 ## [0.6.1] - 2026-11-25
 
 ### Añadido

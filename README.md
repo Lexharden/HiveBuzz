@@ -148,6 +148,9 @@ para las cuatro plataformas a la vez usa el flujo de GitHub (abajo).
   libasound2-dev libdbus-1-dev libssl-dev pkg-config`.
 - **macOS:** sin certificado de Apple los usuarios verán el aviso de «desarrollador no identificado» (clic derecho → Abrir). Para
   firmar y notarizar añade los secretos `APPLE_*` indicados en `release.yml`.
+- **Windows, firma de código:** sin certificado, Windows SmartScreen y algunos antivirus avisan al instalar. El flujo `release`
+  puede firmar el instalador con [SignPath Foundation](https://signpath.org/) (gratis para proyectos open source); ver
+  «Firma de Windows con SignPath» más abajo. La firma Authenticode es independiente de la del auto-update (minisign).
 - **Diferencias por plataforma:** las teclas simuladas (`pressKeys`) y las voces del sistema (SAPI) son solo de Windows; en macOS/Linux
   esas opciones avisan de que no están disponibles. Piper se instala solo en Windows (en los demás se indica la ruta a mano).
   Los secretos usan Credential Manager / Llavero de macOS / Secret Service (necesita GNOME Keyring o KWallet en Linux).
@@ -390,6 +393,22 @@ Requisitos de Spotify: la cuenta dueña de una app en modo desarrollo necesita *
    propio `latest.json` firmado. Un release en **borrador** no aparece: hay que publicarlo.
 - Una actualización con firma inválida no se instala jamás. El flujo de CI **no se ha ejecutado** todavía.
 
+### Firma de Windows con SignPath
+Opcional y gratuita para proyectos open source (HiveBuzz es MIT; ver `LICENSE`). Sin esto los instaladores salen sin firmar.
+1. Solicita el plan para open source en <https://signpath.org/apply> con este repositorio (público, licencia OSI, compilado en
+   GitHub Actions). El editor que verá Windows será «SignPath Foundation».
+2. En SignPath: instala su app de GitHub, crea el **proyecto**, enlaza el repositorio como *trusted build system* y crea una
+   **política de firma** `release-signing` (la de producción puede exigir aprobación manual; el flujo espera hasta una hora).
+   Sube `.signpath/artifact-configurations/default.xml` como configuración de artefactos.
+3. En GitHub: secreto `SIGNPATH_API_TOKEN`; variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` y
+   `SIGNPATH_SIGNING_POLICY_SLUG` (y `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` si no usas la configuración por defecto).
+4. Con `SIGNPATH_ORGANIZATION_ID` definida, al subir una etiqueta `v*` el job `sign-windows` firma el `.exe` y el `.msi` del borrador
+   y vuelve a generar sus `.sig` y el `latest.json` del auto-update (firmar cambia los bytes y la firma anterior dejaría de valer).
+   Si ese job falla, el release **no se publica**. Sin la variable, el job se omite.
+- **Límites:** se firma el instalador, no el `hive-buzz.exe` ni el sidecar que contiene. SmartScreen sigue pidiendo reputación:
+  la firma la mantiene entre versiones, pero no la da de golpe. Para falsos positivos de antivirus, envía el instalador a
+  <https://www.microsoft.com/wdsi/filesubmission>. El flujo **no se ha ejecutado** todavía.
+
 ### Bandeja, inicio con Windows y logs
 - Icono en la bandeja (mostrar / salir); opción «cerrar a la bandeja»; inicio con el sistema (arranca con
   `--minimized` si así se pide); registro de la app visible en *Ajustes → Registro* (nivel, exportar a archivo).
@@ -422,3 +441,7 @@ Tipos espejo en `sidecar/src/{types,protocol}.ts` y `src-tauri/src/{events.rs,so
 El README de la librería aún muestra campos antiguos (`giftDetails.giftType`) que solo existen en
 su modo `legacy`. HiveBuzz usa los mensajes del protocolo v3: tipo de regalo en `gift.type`
 (`1` = combinable), id en `giftId`, `@usuario` en `user.displayId`, roles en `userIdentity`.
+
+## Licencia
+
+[MIT](LICENSE).
