@@ -98,9 +98,9 @@ impl OverlayConfigService {
     pub async fn stored_all(&self) -> Result<Map<String, Value>> {
         let mut out = Map::new();
         for def in registry() {
-            let stored = self.stored(def.id).await?;
+            let stored = self.stored(&def.id).await?;
             if !stored.is_empty() {
-                out.insert(def.id.to_string(), Value::Object(stored));
+                out.insert(def.id.into_owned(), Value::Object(stored));
             }
         }
         Ok(out)
@@ -109,9 +109,9 @@ impl OverlayConfigService {
     /// Sustituye la configuración de todos los overlays por la dada (aplicar un perfil). Los que no
     /// aparecen vuelven a sus valores por defecto. Si algo es inválido no se cambia nada.
     pub async fn replace_all_stored(&self, all: &Map<String, Value>) -> Result<()> {
-        let mut valid: Vec<(&str, Map<String, Value>)> = Vec::new();
+        let mut valid: Vec<(schema::Str, Map<String, Value>)> = Vec::new();
         for def in registry() {
-            let patch = match all.get(def.id) {
+            let patch = match all.get(def.id.as_ref()) {
                 Some(Value::Object(m)) => def.validate_patch(m)?,
                 Some(_) => return Err(AppError::Invalid(format!("configuración inválida para «{}»", def.id))),
                 None => Map::new(),
@@ -122,6 +122,7 @@ impl OverlayConfigService {
             return Err(AppError::Invalid(format!("overlay desconocido: «{unknown}»")));
         }
         for (id, patch) in valid {
+            let id = id.as_ref();
             if patch.is_empty() {
                 self.db.delete_overlay_config(id).await?;
             } else {
@@ -135,8 +136,8 @@ impl OverlayConfigService {
     /// conecte la reciba de inmediato.
     pub async fn publish_all(&self) -> Result<()> {
         for def in registry() {
-            let merged = def.merged(&self.stored(def.id).await?);
-            self.publish(def.id, &merged);
+            let merged = def.merged(&self.stored(&def.id).await?);
+            self.publish(&def.id, &merged);
         }
         Ok(())
     }

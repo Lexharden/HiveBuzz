@@ -71,7 +71,7 @@ async fn saving_and_applying_swaps_rules_and_overlay_config() {
     // Otro estado: una sola regla y los overlays por defecto.
     r.rules.replace_all(vec![rule("z")]).await.unwrap();
     for def in r.overlays.defs() {
-        r.overlays.reset(def.id).await.unwrap();
+        r.overlays.reset(&def.id).await.unwrap();
     }
     let game = r.svc.save_current(None, "Juego").await.unwrap();
     assert_eq!(game.rule_count, 1);

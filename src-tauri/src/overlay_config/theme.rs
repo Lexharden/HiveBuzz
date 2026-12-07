@@ -22,7 +22,7 @@ pub fn export(def: &OverlayDef, config: &Map<String, Value>, name: &str) -> Valu
         .fields
         .iter()
         .filter(|f| f.group == Group::Style)
-        .filter_map(|f| config.get(f.key).map(|v| (f.key.to_string(), v.clone())))
+        .filter_map(|f| config.get(f.key.as_ref()).map(|v| (f.key.to_string(), v.clone())))
         .collect();
     json!({
         "hivebuzzTheme": FORMAT,
@@ -53,7 +53,7 @@ pub fn import(def: &OverlayDef, text: &str) -> Result<Imported> {
     let mut skipped = 0;
     for (key, value) in values {
         // Solo estilo, y solo lo que este overlay tiene.
-        let ok = def.fields.iter().find(|f| f.key == key && f.group == Group::Style).and_then(|f| f.normalize(value).ok());
+        let ok = def.fields.iter().find(|f| f.key == key.as_str() && f.group == Group::Style).and_then(|f| f.normalize(value).ok());
         match ok {
             Some(v) => {
                 patch.insert(key.clone(), v);
@@ -89,7 +89,7 @@ mod tests {
         let values = theme["values"].as_object().expect("valores");
         assert!(values.contains_key("fontFamily") && values.contains_key("textColor"));
         for f in d.fields.iter().filter(|f| f.group == Group::Behavior) {
-            assert!(!values.contains_key(f.key), "{} es de comportamiento", f.key);
+            assert!(!values.contains_key(f.key.as_ref()), "{} es de comportamiento", f.key);
         }
     }
 
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn invalid_unknown_and_behavior_values_are_skipped_not_applied() {
         let d = def("chat");
-        let behavior = d.fields.iter().find(|f| f.group == Group::Behavior).expect("comportamiento").key;
+        let behavior = d.fields.iter().find(|f| f.group == Group::Behavior).expect("comportamiento").key.clone();
         let theme = json!({
             "hivebuzzTheme": 1,
             "values": {

@@ -2,11 +2,19 @@
 //!
 //! Es la única fuente de verdad: la UI genera el formulario a partir de esto y los overlays reciben
 //! la configuración ya completa y validada. Las etiquetas son claves de i18n, no texto.
+//!
+//! Los textos son [`Str`] (`Cow<'static, str>`): los overlays integrados usan literales y los
+//! personalizados (definidos por su manifiesto) pueden construir sus campos en tiempo de ejecución.
+
+use std::borrow::Cow;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::error::{AppError, Result};
+
+/// Texto del esquema: literal en los overlays integrados, propio en los definidos en tiempo de ejecución.
+pub type Str = Cow<'static, str>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,23 +27,23 @@ pub enum Group {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FieldKind {
     /// `#RRGGBB`
-    Color { default: &'static str },
+    Color { default: Str },
     Number { default: f64, min: f64, max: f64, step: f64 },
     /// Lista cerrada: `(valor, clave de i18n)`.
-    Select { default: &'static str, options: Vec<(&'static str, &'static str)> },
+    Select { default: Str, options: Vec<(Str, Str)> },
     Bool { default: bool },
-    Text { default: &'static str, max_len: usize },
+    Text { default: Str, max_len: usize },
     /// Familia tipográfica: una del sistema o una de la biblioteca de fuentes. El nombre solo admite letras, números,
     /// espacios y guiones (nunca CSS); si la fuente no existe en el equipo, el overlay usa la del sistema.
-    Font { default: &'static str },
+    Font { default: Str },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDef {
-    pub key: &'static str,
+    pub key: Str,
     /// Clave de i18n.
-    pub label: &'static str,
+    pub label: Str,
     pub group: Group,
     #[serde(flatten)]
     pub kind: FieldKind,
@@ -44,9 +52,9 @@ pub struct FieldDef {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayDef {
-    pub id: &'static str,
+    pub id: Str,
     /// Clave de i18n.
-    pub name: &'static str,
+    pub name: Str,
     /// Número de pantalla si es una pantalla de alertas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screen: Option<usize>,
@@ -75,7 +83,7 @@ impl FieldDef {
                 None => bad("debe ser un número"),
             },
             FieldKind::Select { options, .. } => match v.as_str() {
-                Some(s) if options.iter().any(|(val, _)| *val == s) => Ok(json!(s)),
+                Some(s) if options.iter().any(|(val, _)| val == s) => Ok(json!(s)),
                 _ => bad("valor no permitido"),
             },
             FieldKind::Font { .. } => match v.as_str() {
@@ -145,28 +153,33 @@ impl OverlayDef {
 
 // ---- Constructores de campos ----------------------------------------------------------------------
 
+const fn field(key: &'static str, label: &'static str, group: Group, kind: FieldKind) -> FieldDef {
+    FieldDef { key: Cow::Borrowed(key), label: Cow::Borrowed(label), group, kind }
+}
+
 const fn color(key: &'static str, label: &'static str, group: Group, default: &'static str) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Color { default } }
+    field(key, label, group, FieldKind::Color { default: Cow::Borrowed(default) })
 }
 
 const fn num(key: &'static str, label: &'static str, group: Group, default: f64, min: f64, max: f64, step: f64) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Number { default, min, max, step } }
+    field(key, label, group, FieldKind::Number { default, min, max, step })
 }
 
 const fn boolean(key: &'static str, label: &'static str, group: Group, default: bool) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Bool { default } }
+    field(key, label, group, FieldKind::Bool { default })
 }
 
 fn select(key: &'static str, label: &'static str, group: Group, default: &'static str, options: &[(&'static str, &'static str)]) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Select { default, options: options.to_vec() } }
+    let options = options.iter().map(|(v, l)| (Cow::Borrowed(*v), Cow::Borrowed(*l))).collect();
+    field(key, label, group, FieldKind::Select { default: Cow::Borrowed(default), options })
 }
 
 const fn text(key: &'static str, label: &'static str, group: Group, default: &'static str, max_len: usize) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Text { default, max_len } }
+    field(key, label, group, FieldKind::Text { default: Cow::Borrowed(default), max_len })
 }
 
-fn font(key: &'static str, label: &'static str, group: Group, default: &'static str) -> FieldDef {
-    FieldDef { key, label, group, kind: FieldKind::Font { default } }
+const fn font(key: &'static str, label: &'static str, group: Group, default: &'static str) -> FieldDef {
+    field(key, label, group, FieldKind::Font { default: Cow::Borrowed(default) })
 }
 
 const ANCHORS: &[(&str, &str)] = &[
@@ -236,8 +249,8 @@ fn alerts_def(n: usize) -> OverlayDef {
     f.push(boolean("autoShare", "field.autoShare", B, false));
     f.push(num("autoDurationSec", "field.autoDurationSec", B, 5.0, 1.0, 60.0, 1.0));
     OverlayDef {
-        id: ALERT_IDS[n - 1],
-        name: if first { "overlay.alerts" } else { "overlay.alertScreen" },
+        id: Cow::Borrowed(ALERT_IDS[n - 1]),
+        name: Cow::Borrowed(if first { "overlay.alerts" } else { "overlay.alertScreen" }),
         screen: Some(n),
         fields: f,
     }
@@ -256,8 +269,8 @@ fn other_overlays() -> Vec<OverlayDef> {
     use Group::Behavior as B;
     vec![
         OverlayDef {
-            id: "feed",
-            name: "overlay.feed",
+            id: Cow::Borrowed("feed"),
+            name: Cow::Borrowed("overlay.feed"),
             screen: None,
             fields: {
                 let mut f = common_style("bottom-left", true);
@@ -275,8 +288,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "chat",
-            name: "overlay.chat",
+            id: Cow::Borrowed("chat"),
+            name: Cow::Borrowed("overlay.chat"),
             screen: None,
             fields: {
                 let mut f = common_style("bottom-left", true);
@@ -294,8 +307,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "gifts",
-            name: "overlay.gifts",
+            id: Cow::Borrowed("gifts"),
+            name: Cow::Borrowed("overlay.gifts"),
             screen: None,
             fields: {
                 let mut f = common_style("top-right", true);
@@ -311,8 +324,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "leaderboard",
-            name: "overlay.leaderboard",
+            id: Cow::Borrowed("leaderboard"),
+            name: Cow::Borrowed("overlay.leaderboard"),
             screen: None,
             fields: {
                 let mut f = common_style("top-left", true);
@@ -327,8 +340,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "likeboard",
-            name: "overlay.likeboard",
+            id: Cow::Borrowed("likeboard"),
+            name: Cow::Borrowed("overlay.likeboard"),
             screen: None,
             fields: {
                 let mut f = common_style("top-left", true);
@@ -343,8 +356,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "goals",
-            name: "overlay.goals",
+            id: Cow::Borrowed("goals"),
+            name: Cow::Borrowed("overlay.goals"),
             screen: None,
             fields: {
                 let mut f = common_style("bottom-right", true);
@@ -359,8 +372,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "timer",
-            name: "overlay.timer",
+            id: Cow::Borrowed("timer"),
+            name: Cow::Borrowed("overlay.timer"),
             screen: None,
             fields: {
                 let mut f = common_style("top-right", true);
@@ -375,8 +388,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "counters",
-            name: "overlay.counters",
+            id: Cow::Borrowed("counters"),
+            name: Cow::Borrowed("overlay.counters"),
             screen: None,
             fields: {
                 let mut f = common_style("top-left", true);
@@ -389,8 +402,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "wheel",
-            name: "overlay.wheel",
+            id: Cow::Borrowed("wheel"),
+            name: Cow::Borrowed("overlay.wheel"),
             screen: None,
             fields: {
                 let mut f = common_style("center", false);
@@ -402,8 +415,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "poll",
-            name: "overlay.poll",
+            id: Cow::Borrowed("poll"),
+            name: Cow::Borrowed("overlay.poll"),
             screen: None,
             fields: {
                 let mut f = common_style("top-left", true);
@@ -418,8 +431,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "nowplaying",
-            name: "overlay.nowplaying",
+            id: Cow::Borrowed("nowplaying"),
+            name: Cow::Borrowed("overlay.nowplaying"),
             screen: None,
             fields: {
                 let mut f = common_style("bottom-left", true);
@@ -433,8 +446,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "songqueue",
-            name: "overlay.songqueue",
+            id: Cow::Borrowed("songqueue"),
+            name: Cow::Borrowed("overlay.songqueue"),
             screen: None,
             fields: {
                 let mut f = common_style("top-left", true);
@@ -450,8 +463,8 @@ fn other_overlays() -> Vec<OverlayDef> {
             },
         },
         OverlayDef {
-            id: "jar",
-            name: "overlay.jar",
+            id: Cow::Borrowed("jar"),
+            name: Cow::Borrowed("overlay.jar"),
             screen: None,
             fields: {
                 use Group::Style;
@@ -506,7 +519,8 @@ mod tests {
 
     #[test]
     fn registry_ids_are_unique_and_known() {
-        let ids: Vec<_> = registry().iter().map(|d| d.id).collect();
+        let defs = registry();
+        let ids: Vec<&str> = defs.iter().map(|d| d.id.as_ref()).collect();
         let (alerts, rest): (Vec<&str>, Vec<&str>) = ids.iter().copied().partition(|i| i.starts_with("alerts"));
         assert_eq!(alerts.len(), MAX_ALERT_SCREENS);
         assert_eq!(rest, ["feed", "chat", "gifts", "leaderboard", "likeboard", "goals", "timer", "counters", "wheel", "poll", "nowplaying", "songqueue", "jar"]);
@@ -516,7 +530,7 @@ mod tests {
     #[test]
     fn field_keys_are_unique_within_each_overlay() {
         for d in registry() {
-            let keys: Vec<_> = d.fields.iter().map(|f| f.key).collect();
+            let keys: Vec<&str> = d.fields.iter().map(|f| f.key.as_ref()).collect();
             assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len(), "{}", d.id);
         }
     }
@@ -526,7 +540,7 @@ mod tests {
         for d in registry() {
             for f in &d.fields {
                 let dv = f.default_value();
-                assert_eq!(f.normalize(&dv).expect(f.key), dv, "{}.{}", d.id, f.key);
+                assert_eq!(f.normalize(&dv).expect(&f.key), dv, "{}.{}", d.id, f.key);
             }
         }
     }
@@ -619,6 +633,32 @@ mod tests {
         let sel = serde_json::to_value(d.field("anchor").expect("f")).expect("json");
         assert_eq!(sel["kind"], "select");
         assert!(sel["options"].as_array().expect("arr").len() >= 5);
+    }
+
+    #[test]
+    fn a_definition_built_at_runtime_validates_and_serializes_like_a_builtin_one() {
+        let owned = |s: &str| -> Str { Cow::Owned(s.to_string()) };
+        let d = OverlayDef {
+            id: owned("custom-1"),
+            name: owned("Árbol de donadores"),
+            screen: None,
+            fields: vec![
+                FieldDef { key: owned("lightColor"), label: owned("Color de luces"), group: Group::Style, kind: FieldKind::Color { default: owned("#FFD700") } },
+                FieldDef {
+                    key: owned("style"),
+                    label: owned("Estilo"),
+                    group: Group::Behavior,
+                    kind: FieldKind::Select { default: owned("clasico"), options: vec![(owned("clasico"), owned("Clásico")), (owned("neon"), owned("Neón"))] },
+                },
+            ],
+        };
+        assert_eq!(d.defaults()["style"], json!("clasico"));
+        let ok = d.validate_patch(json!({"lightColor": "#AABBCC", "style": "neon"}).as_object().expect("obj")).expect("ok");
+        assert_eq!((ok["lightColor"].clone(), ok["style"].clone()), (json!("#aabbcc"), json!("neon")));
+        assert!(d.validate_patch(json!({"style": "otro"}).as_object().expect("obj")).is_err());
+        let v = serde_json::to_value(&d).expect("json");
+        assert_eq!(v["id"], "custom-1");
+        assert_eq!(v["fields"][1]["options"], json!([["clasico", "Clásico"], ["neon", "Neón"]]));
     }
 
     #[test]

@@ -38,9 +38,9 @@ use crate::tts::service::SpeakOptions;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayInfo {
-    pub id: &'static str,
+    pub id: crate::overlay_config::schema::Str,
     /// Clave de i18n del nombre.
-    pub name: &'static str,
+    pub name: crate::overlay_config::schema::Str,
     pub url: String,
     /// La misma dirección por HTTPS (para programas que no aceptan `http://`).
     pub https_url: Option<String>,
