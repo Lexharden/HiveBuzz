@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Árbol de donadores</title>
+<style>
+  :root { --tree: #1f7a3d; --light: #ffd54a; }
+  html, body { margin: 0; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; overflow: hidden; }
+  #stage { position: relative; width: 600px; height: 820px; }
+  h1 { position: absolute; top: 0; left: 0; right: 0; margin: 0; text-align: center; font-size: 30px;
+       text-shadow: 0 2px 6px #000; opacity: .25; transition: opacity 1s; }
+  .lit h1 { opacity: 1; }
+  svg { position: absolute; inset: 60px 0 0 0; width: 600px; height: 760px; }
+  .layer { fill: var(--tree); stroke: rgba(0,0,0,.25); stroke-width: 3; transition: filter 1s; }
+  .lit .layer { filter: brightness(1.15) drop-shadow(0 0 18px var(--light)); }
+  .star { fill: #777; transition: fill 1s, filter 1s; }
+  .lit .star { fill: var(--light); filter: drop-shadow(0 0 16px var(--light)); animation: twinkle 1.4s ease-in-out infinite alternate; }
+  .bulb { fill: #444; transition: fill .6s; }
+  .lit .bulb { fill: var(--light); animation: blink 1.2s ease-in-out infinite alternate; }
+  .lit .bulb:nth-child(3n) { animation-delay: .4s; }
+  .lit .bulb:nth-child(3n+1) { animation-delay: .8s; }
+  .ball { position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+          display: flex; align-items: center; justify-content: center; overflow: hidden;
+          border: 3px solid rgba(255,255,255,.85); box-shadow: inset -6px -8px 14px rgba(0,0,0,.35), 0 3px 8px rgba(0,0,0,.4);
+          font-weight: 800; font-size: 20px; animation: drop .9s cubic-bezier(.3,1.6,.5,1); }
+  .ball img { width: 100%; height: 100%; object-fit: cover; }
+  .lit .ball { box-shadow: inset -6px -8px 14px rgba(0,0,0,.25), 0 0 16px var(--light); }
+  .name { position: absolute; margin-top: 28px; transform: translateX(-50%); font-size: 12px; font-weight: 700;
+          white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
+  @keyframes drop { from { transform: translateY(-140px) scale(.4); opacity: 0; } }
+  @keyframes blink { to { filter: brightness(1.8); } }
+  @keyframes twinkle { to { transform: scale(1.08); } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <h1 id="title"></h1>
+  <svg viewBox="0 0 600 760" aria-hidden="true">
+    <rect x="270" y="650" width="60" height="80" fill="#6b3f1f" />
+    <polygon class="layer" points="300,90 470,330 130,330" />
+    <polygon class="layer" points="300,200 520,500 80,500" />
+    <polygon class="layer" points="300,330 570,680 30,680" />
+    <polygon class="star" points="300,20 316,62 360,62 324,88 338,130 300,104 262,130 276,88 240,62 284,62" />
+    <g id="bulbs"></g>
+  </svg>
+  <div id="balls"></div>
+</div>
+<script src="/sdk/v1/hivebuzz.js"></script>
+<script>
+  // Árbol de donadores: ejemplo completo del SDK.
+  // - Cada donador (con al menos «minCoins» en un regalo) aparece como una esfera con su avatar.
+  // - Las esferas se guardan con HB.state: sobreviven a recargas de OBS y a reiniciar HiveBuzz.
+  // - El árbol se enciende al llegar a «lightAt» esferas o al completar la meta «goalId» (canal «goals»).
+  var cfg = { minCoins: 1, maxBalls: 28, lightAt: 10, goalId: "", showNames: true };
+  var balls = [];        // [{ id, name, avatar, coins }]
+  var goalReached = false;
+  var stage = document.getElementById("stage");
+  var layer = document.getElementById("balls");
+
+  // Huecos para las esferas, de arriba abajo, dentro de la silueta del árbol (coordenadas del escenario).
+  var SLOTS = (function () {
+    var out = [], rows = [[1, 175], [2, 255], [3, 335], [3, 405], [4, 470], [4, 545], [5, 610], [5, 680], [6, 735], [7, 795]];
+    rows.forEach(function (r, i) {
+      var n = r[0], y = r[1] - 40;
+      var half = 60 + (y - 120) * 0.43;                 // la silueta se ensancha hacia abajo
+      for (var k = 0; k < n; k++) {
+        var x = n === 1 ? 300 : 300 - half + (2 * half) * (k / (n - 1));
+        out.push([Math.round(x + (i % 2 ? 12 : -12)), y]);
+      }
+    });
+    return out;
+  })();
+
+  // Luces repartidas por las tres capas.
+  (function bulbs() {
+    var g = document.getElementById("bulbs");
+    [[300, 330, 170, 6], [300, 500, 220, 8], [300, 680, 270, 10]].forEach(function (b) {
+      for (var i = 0; i < b[3]; i++) {
+        var c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        var t = i / (b[3] - 1);
+        c.setAttribute("cx", String(b[0] - b[2] + 2 * b[2] * t));
+        c.setAttribute("cy", String(b[1] - 14 - Math.sin(t * Math.PI) * 26));
+        c.setAttribute("r", "7");
+        c.setAttribute("class", "bulb");
+        g.appendChild(c);
+      }
+    });
+  })();
+
+  function addBallElement(b, animate) {
+    var i = balls.indexOf(b);
+    var slot = SLOTS[i % SLOTS.length];
+    var el = HB.el("div", "ball");
+    el.style.left = slot[0] + "px";
+    el.style.top = slot[1] + "px";
+    el.style.background = HB.userColor(b.id);
+    if (!animate) el.style.animation = "none";
+    var img = HB.img(b.avatar);
+    if (img) el.appendChild(img); else el.textContent = (b.name || "?").charAt(0).toUpperCase();
+    layer.appendChild(el);
+    if (cfg.showNames) {
+      var name = HB.el("div", "name", b.name);
+      name.style.left = slot[0] + "px";
+      name.style.top = slot[1] + "px";
+      layer.appendChild(name);
+    }
+  }
+
+  function renderAll() {
+    layer.textContent = "";
+    balls.slice(0, cfg.maxBalls).forEach(function (b) { addBallElement(b, false); });
+    updateLights();
+  }
+
+  function updateLights() {
+    var byCount = cfg.lightAt > 0 && balls.length >= cfg.lightAt;
+    stage.classList.toggle("lit", byCount || goalReached);
+  }
+
+  HB.start({
+    onConfig: function (c) {
+      cfg = c;
+      var r = document.documentElement.style;
+      r.setProperty("--tree", c.treeColor);
+      r.setProperty("--light", c.lightColor);
+      document.getElementById("title").textContent = c.title;
+      renderAll();
+    },
+    onState: function (s) {
+      balls = (s && Array.isArray(s.balls)) ? s.balls : [];
+      renderAll();
+    },
+    onReset: function () {
+      balls = [];
+      renderAll();
+    },
+    onEvent: function (ev, replay) {
+      // Lo del historial ya está en el estado guardado: solo cuentan los regalos nuevos.
+      if (replay || ev.type !== "gift" || !ev.gift) return;
+      var coins = ev.gift.coins * ev.gift.count;
+      var existing = balls.find(function (b) { return b.id === ev.user.uniqueId; });
+      if (existing) {
+        existing.coins += coins;
+        HB.state.set({ balls: balls });
+        return;
+      }
+      if (coins < cfg.minCoins || balls.length >= cfg.maxBalls) return;
+      var b = { id: ev.user.uniqueId, name: ev.user.nickname || ev.user.uniqueId, avatar: ev.user.avatar, coins: coins };
+      balls.push(b);
+      HB.state.set({ balls: balls });
+      addBallElement(b, true);
+      updateLights();
+    },
+    onOverlay: function (channel, d) {
+      if (channel !== "goals" || !cfg.goalId) return;
+      var g = ((d && d.goals) || []).find(function (x) { return x.id === cfg.goalId; });
+      goalReached = !!g && g.current >= g.target;
+      updateLights();
+    }
+  });
+</script>
+</body>
+</html>

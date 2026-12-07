@@ -1,0 +1,15 @@
+{
+  "sdk": 1,
+  "name": "Barra de meta",
+  "version": "1.0.0",
+  "author": "HiveBuzz",
+  "description": "Barra de progreso de una meta de HiveBuzz (canal «goals»). Pon el id de la meta en los ajustes o se usa la primera.",
+  "size": { "width": 600, "height": 120 },
+  "subscribe": { "events": [], "channels": ["goals"] },
+  "settings": [
+    { "key": "goalId", "label": { "es": "Id de la meta (vacío = la primera)", "en": "Goal id (empty = first)" }, "kind": "text", "default": "", "maxLen": 80 },
+    { "key": "barColor", "label": { "es": "Color de la barra", "en": "Bar color" }, "kind": "color", "default": "#ffc113", "group": "style" },
+    { "key": "trackColor", "label": { "es": "Color del fondo", "en": "Track color" }, "kind": "color", "default": "#3f3f46", "group": "style" },
+    { "key": "height", "label": { "es": "Alto de la barra", "en": "Bar height" }, "kind": "number", "default": 28, "min": 8, "max": 80, "group": "style" }
+  ]
+}

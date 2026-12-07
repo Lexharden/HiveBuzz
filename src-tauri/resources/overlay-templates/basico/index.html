@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Últimos eventos</title>
+<style>
+  :root { --accent: #ffc113; }
+  html, body { margin: 0; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  #list { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
+          background: rgba(20, 20, 24, 0.82); border-left: 4px solid var(--accent); animation: in .4s ease-out; }
+  .item img { width: 32px; height: 32px; border-radius: 50%; }
+  .who { font-weight: 700; color: var(--accent); }
+  @keyframes in { from { opacity: 0; transform: translateX(-20px); } }
+</style>
+</head>
+<body>
+<div id="list"></div>
+<script src="/sdk/v1/hivebuzz.js"></script>
+<script>
+  // Plantilla mínima: cada evento se pinta como una fila. Todo el texto de los usuarios va con HB.el (textContent).
+  var cfg = { maxItems: 5 };
+  var list = document.getElementById("list");
+
+  function describe(ev) {
+    if (ev.type === "gift") return "envió " + ev.gift.count + "× " + ev.gift.name;
+    if (ev.type === "follow") return "te sigue";
+    if (ev.type === "subscribe") return "se suscribió";
+    if (ev.type === "share") return "compartió el LIVE";
+    return ev.type;
+  }
+
+  HB.start({
+    onConfig: function (c) {
+      cfg = c;
+      document.documentElement.style.setProperty("--accent", c.accent);
+      HB.trim(list, cfg.maxItems);
+    },
+    onEvent: function (ev) {
+      var row = HB.el("div", "item");
+      var avatar = HB.img(ev.user.avatar);
+      if (avatar) row.appendChild(avatar);
+      row.appendChild(HB.el("span", "who", ev.user.nickname || ev.user.uniqueId));
+      row.appendChild(HB.el("span", "", describe(ev)));
+      list.appendChild(row);
+      HB.trim(list, cfg.maxItems);
+    }
+  });
+</script>
+</body>
+</html>

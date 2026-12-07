@@ -39,7 +39,8 @@
       "binaries/tiktok-sidecar"
     ],
     "resources": {
-      "resources/gifts/": "gifts/"
+      "resources/gifts/": "gifts/",
+      "resources/overlay-templates/": "overlay-templates/"
     },
     "icon": [
       "icons/32x32.png",

@@ -1,0 +1,19 @@
+{
+  "sdk": 1,
+  "name": "Árbol de donadores",
+  "version": "1.0.0",
+  "author": "HiveBuzz",
+  "description": "Ejemplo completo: cada donador aparece como una esfera en el árbol y, al llegar a la meta o a cierto número de esferas, el árbol se enciende. Guarda las esferas con HB.state.",
+  "size": { "width": 600, "height": 820 },
+  "subscribe": { "events": ["gift"], "channels": ["goals"] },
+  "settings": [
+    { "key": "minCoins", "label": { "es": "Monedas mínimas para una esfera", "en": "Minimum coins for a bauble" }, "kind": "number", "default": 1, "min": 1, "max": 100000 },
+    { "key": "maxBalls", "label": { "es": "Esferas como máximo", "en": "Maximum baubles" }, "kind": "number", "default": 28, "min": 3, "max": 45 },
+    { "key": "lightAt", "label": { "es": "Encender con N esferas (0 = no)", "en": "Light up at N baubles (0 = off)" }, "kind": "number", "default": 10, "min": 0, "max": 45 },
+    { "key": "goalId", "label": { "es": "O encender al completar la meta (id)", "en": "Or light up when this goal is reached (id)" }, "kind": "text", "default": "", "maxLen": 80 },
+    { "key": "showNames", "label": { "es": "Mostrar nombres", "en": "Show names" }, "kind": "bool", "default": true },
+    { "key": "title", "label": { "es": "Título", "en": "Title" }, "kind": "text", "default": "¡Gracias por decorar!", "maxLen": 50, "group": "style" },
+    { "key": "treeColor", "label": { "es": "Color del árbol", "en": "Tree color" }, "kind": "color", "default": "#1f7a3d", "group": "style" },
+    { "key": "lightColor", "label": { "es": "Color de las luces", "en": "Light color" }, "kind": "color", "default": "#ffd54a", "group": "style" }
+  ]
+}

@@ -1740,7 +1740,10 @@
         "notAPackage": "Not a valid overlay: choose an .html file or an .hbo package.",
         "tooManyFiles": "The package has too many files (maximum {{max}}).",
         "badFile": "The package contains a file that is not allowed: “{{file}}”.",
-        "noEntry": "The overlay page is missing: “{{file}}”."
+        "noEntry": "The overlay page is missing: “{{file}}”.",
+        "alreadyLinked": "That folder is already linked.",
+        "noFolder": "The folder cannot be found.",
+        "openFolder": "Could not open the folder: {{detail}}"
       }
     }
   }

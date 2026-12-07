@@ -1,0 +1,16 @@
+{
+  "sdk": 1,
+  "name": "Lista de donadores",
+  "version": "1.0.0",
+  "author": "HiveBuzz",
+  "description": "Ranking de donadores con el canal «leaderboard»: de la sesión, del día o de siempre.",
+  "size": { "width": 360, "height": 420 },
+  "subscribe": { "events": [], "channels": ["leaderboard"] },
+  "settings": [
+    { "key": "title", "label": { "es": "Título", "en": "Title" }, "kind": "text", "default": "Top donadores", "maxLen": 40 },
+    { "key": "scope", "label": { "es": "Periodo", "en": "Period" }, "kind": "select", "default": "session",
+      "options": [["session", { "es": "Este LIVE", "en": "This LIVE" }], ["day", { "es": "Hoy", "en": "Today" }], ["all", { "es": "Siempre", "en": "All time" }]] },
+    { "key": "size", "label": { "es": "Puestos", "en": "Places" }, "kind": "number", "default": 5, "min": 1, "max": 15 },
+    { "key": "accent", "label": { "es": "Color de acento", "en": "Accent color" }, "kind": "color", "default": "#ffc113", "group": "style" }
+  ]
+}

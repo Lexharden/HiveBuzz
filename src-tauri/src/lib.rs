@@ -11,6 +11,7 @@ pub mod bus;
 pub mod commands;
 pub mod commands_app;
 pub mod commands_community;
+pub mod commands_custom;
 pub mod commands_integrations;
 pub mod commands_spotify;
 pub mod commands_twitch;
@@ -188,6 +189,20 @@ pub fn run() {
             commands::disconnect,
             commands::get_statuses,
             commands::get_app_info,
+            commands_custom::list_custom_overlays,
+            commands_custom::custom_overlay_schema,
+            commands_custom::inspect_custom_overlay,
+            commands_custom::import_custom_overlay,
+            commands_custom::link_custom_overlay,
+            commands_custom::relink_custom_overlay,
+            commands_custom::delete_custom_overlay,
+            commands_custom::reload_custom_overlay,
+            commands_custom::reset_custom_overlay_state,
+            commands_custom::regenerate_custom_overlay_url,
+            commands_custom::export_custom_overlay,
+            commands_custom::open_custom_overlay_folder,
+            commands_custom::list_overlay_templates,
+            commands_custom::create_custom_overlay_from_template,
             commands::set_server_port,
             commands::https_status,
             commands::list_fonts,

@@ -15,6 +15,7 @@ use crate::audio::{AudioBackend, NullAudio, RodioBackend};
 use crate::bus::EventBus;
 use crate::connection::ConnectionService;
 use crate::counters::CounterService;
+use crate::custom_overlays::service::CustomOverlayService;
 use crate::db::{self, Db};
 use crate::error::Result;
 use crate::executors::alert::OverlayAlertExecutor;
@@ -39,7 +40,7 @@ use crate::fonts::FontLibrary;
 use crate::gifts::service::{GiftService, FLUSH_EVERY as GIFTS_FLUSH_EVERY};
 use crate::media::MediaLibrary;
 use crate::overlay::{OverlayHub, RecentEvents};
-use crate::overlay_config::OverlayConfigService;
+use crate::overlay_config::{CustomDefs, OverlayConfigService};
 use crate::points::service::{PointsService, PointsTiming};
 use crate::rules::engine::{RuleEngine, SystemSink};
 use crate::connections::{ConnectionManager, PlatformStatus};
@@ -152,6 +153,16 @@ pub struct AppState {
     pub https_error: Option<String>,
     /// Certificados del HTTPS local (la CA que el usuario puede instalar).
     pub local_tls: Option<LocalTls>,
+    /// Overlays personalizados (importados o vinculados), servidos aparte.
+    pub custom: Arc<CustomOverlayService>,
+    /// Puerto del servidor de overlays personalizados (el del HTTP + 2), si pudo arrancar.
+    pub custom_port: Option<u16>,
+    pub custom_error: Option<String>,
+    /// Su versión HTTPS (el del HTTP + 3), si pudo arrancar.
+    pub custom_https_port: Option<u16>,
+    pub custom_https_error: Option<String>,
+    _custom_server: Mutex<Option<ServerHandle>>,
+    _custom_https_server: Mutex<Option<ServerHandle>>,
     _server: Mutex<Option<ServerHandle>>,
     _https_server: Mutex<Option<ServerHandle>>,
 }
@@ -262,6 +273,22 @@ impl AppState {
 
         // Configuración de los overlays (se publica retenida para que cualquiera que se conecte la reciba).
         let overlay_cfg = OverlayConfigService::new(db.clone(), hub.clone());
+        // Overlays personalizados: su configuración la lleva el mismo servicio, con el esquema de su manifiesto.
+        let templates_dir = match app.path().resolve("overlay-templates", BaseDirectory::Resource) {
+            Ok(dir) if dir.is_dir() => Some(dir),
+            Ok(_) | Err(_) => {
+                tracing::warn!("no se encontraron las plantillas de overlays");
+                None
+            }
+        };
+        let custom = CustomOverlayService::new(db.clone(), hub.clone(), data_dir.join("custom-overlays"), templates_dir, Arc::clone(&clock));
+        overlay_cfg.attach_custom(Arc::clone(&custom) as Arc<dyn CustomDefs>);
+        custom.attach_config(overlay_cfg.clone());
+        match custom.load().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(overlays = n, "overlays personalizados cargados"),
+            Err(e) => tracing::error!(error = %e, "no se pudieron cargar los overlays personalizados"),
+        }
         if let Err(e) = overlay_cfg.publish_all().await {
             tracing::warn!(error = %e, "no se pudo publicar la configuración de los overlays");
         }
@@ -409,6 +436,7 @@ impl AppState {
         polls.spawn(&bus);
         gifts.spawn(&bus, GIFTS_FLUSH_EVERY);
         spotify.spawn(&bus);
+        custom.spawn();
 
         // Persistencia del log de eventos y su rotación (7 días).
         db::spawn_log_writer(db.clone(), &bus);
@@ -455,6 +483,35 @@ impl AppState {
             },
             (None, _) => (None, Some("no se pudo crear el certificado HTTPS".to_string())),
             (_, None) => (None, Some("el puerto HTTP es el último posible; no queda puerto para HTTPS".to_string())),
+        };
+
+        // Overlays personalizados: otro servidor (otro origen) en los dos puertos siguientes. Tampoco es imprescindible.
+        let custom_deps = server::custom::CustomDeps {
+            bus: bus.clone(),
+            hub: hub.clone(),
+            recent: server_deps.recent.clone(),
+            backend: Arc::clone(&custom) as server::custom::SharedCustom,
+        };
+        let (custom_server, custom_port, custom_error) = match server_port.checked_add(2) {
+            Some(port) => match server::start_custom(&custom_deps, port).await {
+                Ok(h) => (Some(h), Some(port), None),
+                Err(e) => {
+                    tracing::warn!(error = %e, "el servidor de overlays personalizados no arrancó");
+                    (None, None, Some(e.to_string()))
+                }
+            },
+            None => (None, None, Some("no queda puerto para los overlays personalizados".to_string())),
+        };
+        let (custom_https_server, custom_https_port, custom_https_error) = match (&local_tls, server_port.checked_add(3)) {
+            (Some(tls), Some(port)) => match server::start_custom_https(&custom_deps, port, tls).await {
+                Ok(h) => (Some(h), Some(port), None),
+                Err(e) => {
+                    tracing::warn!(error = %e, "el servidor HTTPS de overlays personalizados no arrancó");
+                    (None, None, Some(e.to_string()))
+                }
+            },
+            (None, _) => (None, None, Some("no se pudo crear el certificado HTTPS".to_string())),
+            (_, None) => (None, None, Some("no queda puerto para los overlays personalizados por HTTPS".to_string())),
         };
 
         spawn_ui_sync(app.clone(), &hub, &queue, &spotify);
@@ -509,6 +566,13 @@ impl AppState {
             https_port: https_server.as_ref().and(https_port),
             https_error,
             local_tls,
+            custom,
+            custom_port,
+            custom_error,
+            custom_https_port,
+            custom_https_error,
+            _custom_server: Mutex::new(custom_server),
+            _custom_https_server: Mutex::new(custom_https_server),
             _server: Mutex::new(server),
             _https_server: Mutex::new(https_server),
         })
@@ -541,6 +605,7 @@ impl AppState {
             if let Err(e) = self.likeboard.flush().await {
                 tracing::warn!(error = %e, "no se pudieron guardar los likes pendientes");
             }
+            self.custom.flush().await;
             if let Err(e) = self.gifts.flush().await {
                 tracing::warn!(error = %e, "no se pudo guardar el catálogo de regalos");
             }

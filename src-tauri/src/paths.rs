@@ -21,6 +21,15 @@ pub fn user_file(path: &str, extensions: &[&str]) -> Result<PathBuf> {
     Ok(p)
 }
 
+/// Carpeta elegida en el diálogo: absoluta y sin `..` (que exista lo comprueba quien la usa).
+pub fn user_dir(path: &str) -> Result<PathBuf> {
+    let p = PathBuf::from(path);
+    if path.trim().is_empty() || !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(AppError::coded("file.invalidPath", "ruta de carpeta no válida"));
+    }
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::user_file;
@@ -49,5 +58,14 @@ mod tests {
         assert_eq!(code(user_file(&abs.replace("datos", "datos/../x"), &["zip"])), "file.invalidPath");
         assert_eq!(code(user_file(&abs.replace(".zip", ".exe"), &["zip"])), "file.badExtension");
         assert_eq!(code(user_file(&abs.replace(".zip", ""), &["zip"])), "file.badExtension");
+    }
+
+    #[test]
+    fn folders_must_be_absolute_and_without_traversal() {
+        let abs = if cfg!(windows) { r"C:\datos\overlays" } else { "/datos/overlays" };
+        assert!(super::user_dir(abs).is_ok());
+        assert_eq!(code(super::user_dir("overlays")), "file.invalidPath");
+        assert_eq!(code(super::user_dir("")), "file.invalidPath");
+        assert_eq!(code(super::user_dir(&format!("{abs}/../x"))), "file.invalidPath");
     }
 }
