@@ -1733,6 +1733,14 @@
       },
       "overlay": {
         "noTest": "Este overlay muestra datos reales y no tiene prueba."
+      },
+      "customOverlay": {
+        "badManifest": "El manifiesto del overlay no es válido: {{detail}}",
+        "newerSdk": "Este overlay necesita una versión más nueva de HiveBuzz (SDK {{sdk}}). Actualiza HiveBuzz para usarlo.",
+        "notAPackage": "No es un overlay válido: elige un archivo .html o un paquete .hbo.",
+        "tooManyFiles": "El paquete tiene demasiados archivos (máximo {{max}}).",
+        "badFile": "El paquete contiene un archivo no permitido: «{{file}}».",
+        "noEntry": "Falta la página del overlay: «{{file}}»."
       }
     }
   }
