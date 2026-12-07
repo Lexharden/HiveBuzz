@@ -1221,7 +1221,7 @@
       "export": "Export configuration",
       "import": "Import configuration",
       "exported": "Exported.",
-      "summary": "{{rules}} rules · {{goals}} goals · {{timers}} timers · {{overlays}} overlays · {{sounds}} sounds · {{media}} images · {{fonts}} fonts · {{profiles}} profiles · {{gifts}} custom gifts",
+      "summary": "{{rules}} rules · {{goals}} goals · {{timers}} timers · {{overlays}} overlays · {{sounds}} sounds · {{media}} images · {{fonts}} fonts · {{profiles}} profiles · {{gifts}} custom gifts · {{customOverlays}} custom overlays",
       "risky": "This file has actions that reach outside your PC or control it: {{list}}. Import it only if you trust its author, and review the rules before going live.",
       "skipped": "{{n}} items discarded",
       "pending": "Import ready. It will be applied on restart and will REPLACE your rules, goals, timers, overlays, libraries and profiles.",

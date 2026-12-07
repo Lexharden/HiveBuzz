@@ -62,6 +62,8 @@ export interface BackupSummary {
   /** Regalos hechos a mano en el catálogo. */
   gifts: number;
   profiles: number;
+  /** Overlays personalizados importados (los vinculados a una carpeta no viajan). */
+  customOverlays: number;
   skipped: string[];
   /** Acciones que tocan red, teclado u OBS, p. ej. "webhook × 3". */
   risky: string[];

@@ -15,7 +15,7 @@ use tokio::sync::broadcast;
 
 use super::manifest::{Manifest, Size};
 use super::package::{self, Inspected};
-use super::{CustomOverlayRow, Source, ID_PREFIX};
+use super::{is_valid_id, new_id, CustomOverlayRow, Source};
 use crate::actions::clock::Clock;
 use crate::db::Db;
 use crate::error::{AppError, Result};
@@ -584,15 +584,6 @@ impl CustomBackend for CustomOverlayService {
 }
 
 // ---- Utilidades -----------------------------------------------------------------------------------------
-
-fn new_id() -> String {
-    format!("{ID_PREFIX}{}", uuid::Uuid::new_v4().simple())
-}
-
-/// `custom-` + 32 dígitos hexadecimales: lo único que se usa como nombre de carpeta en el almacén.
-fn is_valid_id(id: &str) -> bool {
-    id.strip_prefix(ID_PREFIX).is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
-}
 
 fn unknown(id: &str) -> AppError {
     AppError::Invalid(format!("overlay personalizado desconocido: «{id}»"))

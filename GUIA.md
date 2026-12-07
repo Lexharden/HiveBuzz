@@ -72,6 +72,26 @@ Cada pantalla trae una frase que explica para qué sirve.
    Los dólares son una **estimación**: monedas × la tasa que pongas (0,005 por defecto, aprox. lo que recibe el creador
    tras la comisión de TikTok). No incluyen impuestos ni cambios del programa de pagos; no los uses como ingresos reales.
 
+### 4b. Mis overlays (overlays personalizados)
+
+¿Quieres algo que no trae HiveBuzz, como un árbol de Navidad donde cada donador aparece como una esfera y se enciende al
+llegar a la meta? En **Overlays → Mis overlays → + Nuevo overlay** tienes tres caminos:
+
+1. **Importar archivo**: un `.html` o un paquete `.hbo` que te pasaron. Antes de importarlo ves su nombre, autor, qué
+   eventos recibe y cuántos ajustes tiene.
+2. **Desde una plantilla**: *Últimos eventos*, *Lista de donadores*, *Barra de meta* y *Árbol de donadores*. *Usar tal
+   cual* lo añade listo; *Editar en carpeta…* copia la plantilla a una carpeta tuya para modificarla.
+3. **Vincular carpeta** (para crear el tuyo): HiveBuzz vigila la carpeta y recarga el overlay cada vez que guardas.
+
+Cada overlay tiene su **URL propia** (*Copiar* / *Copiar (HTTPS)*), vista previa, sus **ajustes** (los define el propio
+overlay), *Recargar*, *Exportar .hbo* para compartirlo, *Reiniciar estado* (p. ej. vaciar el árbol), *Nueva URL* y
+*Eliminar*. El punto de color indica si funciona (verde), tiene errores (amarillo: sigue la última versión buena) o
+no se encuentra su carpeta (rojo).
+
+Son seguros por diseño: solo funcionan en tu equipo, no cargan nada de internet y solo **leen** los eventos del LIVE
+(no pueden disparar reglas ni acciones). Aun así, importa solo overlays de gente en la que confías. Para crearlos, la
+referencia del SDK está en [`docs/overlays-sdk.md`](docs/overlays-sdk.md).
+
 ---
 
 ## 5. Reglas: hacer que pasen cosas
@@ -204,8 +224,9 @@ Los usuarios se reconocen por su @ (sin importar mayúsculas ni el `@`), y puede
 
 - **Estadísticas**: una fila por LIVE: monedas, pico de espectadores, regalos por tipo, top donadores…
 - **Perfiles** (*Ajustes*): guarda tus reglas+overlays con un nombre ("Minecraft", "Charla") y cámbialos de un golpe.
-- **Exportar/Importar**: un `.zip` con reglas, metas, timers, overlays, perfiles, ajustes, sonidos, imágenes y los
-  regalos que corregiste a mano en el catálogo.
+- **Exportar/Importar**: un `.zip` con reglas, metas, timers, overlays, perfiles, ajustes, sonidos, imágenes, los
+  regalos que corregiste a mano en el catálogo y tus overlays personalizados importados (los vinculados a una carpeta no
+  se incluyen; al importar, los personalizados se suman a los que ya tienes).
   Importar se aplica **al reiniciar** y **sustituye** lo actual. No incluye contraseñas ni tokens, pero sí lo que
   pongas en reglas (p. ej. cabeceras de un webhook).
 

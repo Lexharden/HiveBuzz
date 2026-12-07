@@ -1,6 +1,7 @@
 use serde_json::{json, Map};
 
 use super::*;
+use crate::custom_overlays::ID_PREFIX;
 use crate::testutil::TestClock;
 
 struct Rig {

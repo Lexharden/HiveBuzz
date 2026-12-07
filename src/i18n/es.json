@@ -1221,7 +1221,7 @@
       "export": "Exportar configuración",
       "import": "Importar configuración",
       "exported": "Exportado.",
-      "summary": "{{rules}} reglas · {{goals}} metas · {{timers}} timers · {{overlays}} overlays · {{sounds}} sonidos · {{media}} imágenes · {{fonts}} fuentes · {{profiles}} perfiles · {{gifts}} regalos propios",
+      "summary": "{{rules}} reglas · {{goals}} metas · {{timers}} timers · {{overlays}} overlays · {{sounds}} sonidos · {{media}} imágenes · {{fonts}} fuentes · {{profiles}} perfiles · {{gifts}} regalos propios · {{customOverlays}} overlays personalizados",
       "risky": "Este archivo contiene acciones que salen de tu equipo o lo controlan: {{list}}. Impórtalo solo si confías en quien te lo dio; revisa las reglas antes de abrir el LIVE.",
       "skipped": "{{n}} elementos descartados",
       "pending": "Importación lista. Se aplicará al reiniciar y SUSTITUIRÁ tus reglas, metas, timers, overlays, bibliotecas y perfiles.",
