@@ -1,6 +1,7 @@
 //! Persistencia local en SQLite (`sqlx`) con migraciones.
 
 mod backup;
+mod custom_overlays;
 mod donors;
 mod likers;
 mod event_log;

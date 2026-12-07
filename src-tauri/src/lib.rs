@@ -18,6 +18,7 @@ pub mod conn_notify;
 pub mod connection;
 pub mod connections;
 pub mod counters;
+pub mod custom_overlays;
 pub mod db;
 pub mod error;
 pub mod events;

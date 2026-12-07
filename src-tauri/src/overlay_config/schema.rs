@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::error::{AppError, Result};
@@ -16,7 +16,7 @@ use crate::error::{AppError, Result};
 /// Texto del esquema: literal en los overlays integrados, propio en los definidos en tiempo de ejecución.
 pub type Str = Cow<'static, str>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Group {
     Style,
