@@ -81,6 +81,11 @@ impl OverlayHub {
         let _ = self.tx.send(msg);
     }
 
+    /// Olvida el último mensaje de un canal retenido (p. ej. la configuración de un overlay que se borró).
+    pub fn forget_retained(&self, channel: &str) {
+        self.retained.lock().unwrap_or_else(PoisonError::into_inner).remove(channel);
+    }
+
     /// Último mensaje de cada canal retenido (en orden estable por nombre).
     pub fn retained(&self) -> Vec<Arc<OverlayMessage>> {
         let mut all: Vec<_> = self

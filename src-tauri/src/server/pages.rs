@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use crate::overlay_config::schema::{alert_screen_id, MAX_ALERT_SCREENS};
 
 const COMMON_CSS: &str = include_str!("../../../overlays/common.css");
-const COMMON_JS: &str = include_str!("../../../overlays/common.js");
+pub(super) const COMMON_JS: &str = include_str!("../../../overlays/common.js");
 const MARKER: &str = "<!--HB_COMMON-->";
 
 /// `(id, html)`. El id coincide con el de `overlay_config::schema::registry()`.
