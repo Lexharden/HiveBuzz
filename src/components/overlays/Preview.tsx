@@ -26,7 +26,7 @@ export function Preview({ url }: { url: string }) {
     <div ref={box} className="w-full overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950" style={{ height: CANVAS_H * scale }}>
       <iframe
         title="preview"
-        src={`${url}&preview=1`}
+        src={`${url}${url.includes("?") ? "&" : "?"}preview=1`}
         // Solo scripts del propio overlay; sin acceso a nada más de la app.
         sandbox="allow-scripts allow-same-origin"
         style={{ width: CANVAS_W, height: CANVAS_H, border: 0, transform: `scale(${scale})`, transformOrigin: "top left" }}

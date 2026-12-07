@@ -44,10 +44,12 @@ interface Props {
   fields: FieldDef[];
   config: OverlayConfig;
   onChange: (key: string, value: string | number | boolean) => void;
+  /** Las etiquetas ya vienen traducidas (overlays personalizados): se muestran tal cual. */
+  literal?: boolean;
 }
 
 /** Formulario generado a partir del esquema que define el backend (única fuente de verdad). */
-export function SchemaForm({ fields, config, onChange }: Props) {
+export function SchemaForm({ fields, config, onChange, literal = false }: Props) {
   const { t } = useTranslation();
   const groups: { id: "style" | "behavior"; title: string }[] = [
     { id: "style", title: t("overlays.groupStyle") },
@@ -64,7 +66,7 @@ export function SchemaForm({ fields, config, onChange }: Props) {
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">{g.title}</h3>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
               {list.map((f) => (
-                <FieldInput key={f.key} field={f} value={config[f.key]} onChange={(v) => onChange(f.key, v)} />
+                <FieldInput key={f.key} field={f} value={config[f.key]} literal={literal} onChange={(v) => onChange(f.key, v)} />
               ))}
             </div>
           </section>
@@ -74,8 +76,19 @@ export function SchemaForm({ fields, config, onChange }: Props) {
   );
 }
 
-function FieldInput({ field, value, onChange }: { field: FieldDef; value: string | number | boolean | undefined; onChange: (v: string | number | boolean) => void }) {
-  const { t } = useTranslation();
+function FieldInput({
+  field,
+  value,
+  literal,
+  onChange,
+}: {
+  field: FieldDef;
+  value: string | number | boolean | undefined;
+  literal: boolean;
+  onChange: (v: string | number | boolean) => void;
+}) {
+  const { t: translate } = useTranslation();
+  const t = (key: string) => (literal ? key : translate(key));
   const label = t(field.label);
 
   switch (field.kind) {
