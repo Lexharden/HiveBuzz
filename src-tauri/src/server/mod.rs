@@ -6,6 +6,7 @@
 
 pub mod api;
 mod auth;
+pub mod custom;
 pub mod oauth;
 mod pages;
 pub mod tls;
@@ -230,11 +231,30 @@ impl Drop for ServerHandle {
 
 /// Arranca el servidor en `127.0.0.1:port` (0 = puerto libre al azar, útil en tests).
 pub async fn start(deps: &ServerDeps, port: u16) -> Result<ServerHandle> {
+    serve_http(router(deps), port).await
+}
+
+/// Arranca el servidor HTTPS en `127.0.0.1:port` con el certificado local de [`tls`]. Sirve exactamente lo mismo
+/// que el HTTP (mismo `router`, mismo token, mismas comprobaciones de `Host` y `Origin`).
+pub async fn start_https(deps: &ServerDeps, port: u16, tls: &tls::LocalTls) -> Result<ServerHandle> {
+    serve_https(router(deps), port, tls).await
+}
+
+/// Arranca el servidor de overlays personalizados (ver [`custom`]) en `127.0.0.1:port`.
+pub async fn start_custom(deps: &custom::CustomDeps, port: u16) -> Result<ServerHandle> {
+    serve_http(custom::router(deps), port).await
+}
+
+/// El servidor de overlays personalizados por HTTPS (para TikTok LIVE Studio).
+pub async fn start_custom_https(deps: &custom::CustomDeps, port: u16, tls: &tls::LocalTls) -> Result<ServerHandle> {
+    serve_https(custom::router(deps), port, tls).await
+}
+
+async fn serve_http(app: Router, port: u16) -> Result<ServerHandle> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))
         .await
         .map_err(|e| AppError::Server(format!("no se pudo abrir 127.0.0.1:{port}: {e}")))?;
     let addr = listener.local_addr()?;
-    let app = router(deps);
     let (tx, rx) = oneshot::channel::<()>();
     tokio::spawn(async move {
         let serve = axum::serve(listener, app).with_graceful_shutdown(async {
@@ -251,9 +271,7 @@ pub async fn start(deps: &ServerDeps, port: u16) -> Result<ServerHandle> {
     })
 }
 
-/// Arranca el servidor HTTPS en `127.0.0.1:port` con el certificado local de [`tls`]. Sirve exactamente lo mismo
-/// que el HTTP (mismo `router`, mismo token, mismas comprobaciones de `Host` y `Origin`).
-pub async fn start_https(deps: &ServerDeps, port: u16, tls: &tls::LocalTls) -> Result<ServerHandle> {
+async fn serve_https(app: Router, port: u16, tls: &tls::LocalTls) -> Result<ServerHandle> {
     // rustls necesita un proveedor criptográfico; si ya hay uno instalado no es un error.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let config = axum_server::tls_rustls::RustlsConfig::from_pem(tls.cert_pem.clone().into_bytes(), tls.key_pem.clone().into_bytes())
@@ -264,7 +282,6 @@ pub async fn start_https(deps: &ServerDeps, port: u16, tls: &tls::LocalTls) -> R
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
     let server = axum_server::from_tcp_rustls(listener, config)?;
-    let app = router(deps);
     let handle = axum_server::Handle::new();
     let (tx, rx) = oneshot::channel::<()>();
     let stopper = handle.clone();

@@ -1,13 +1,20 @@
 // Núcleo común de los overlays de HiveBuzz. Se inyecta en cada página (no es un archivo aparte)
 // para que cada overlay siga siendo una página independiente con su propia URL.
 //
+// También es el SDK de los overlays personalizados (`/sdk/v1/hivebuzz.js` en su servidor): allí la página vive en
+// `/o/<token>/`, su configuración llega por el canal `config`, no se le aplica el estilo común y tiene estado propio
+// (`HB.state`). Lo público de este archivo para los creadores es un contrato: ver `overlays/sdk/hivebuzz.d.ts`.
+//
 // Reglas de seguridad: todo texto que viene de TikTok se inserta con `textContent`, nunca como HTML;
 // las imágenes remotas solo se aceptan por HTTPS.
 window.HB = (function () {
   "use strict";
 
   var params = new URLSearchParams(location.search);
-  var token = params.get("token") || "";
+  // Overlay personalizado: el token va en la ruta (`/o/<token>/…`), no en la query.
+  var customMatch = /^\/o\/([0-9a-f]{64})\//i.exec(location.pathname);
+  var custom = !!customMatch;
+  var token = custom ? customMatch[1] : (params.get("token") || "");
   var preview = params.get("preview") === "1";
 
   // Textos de los overlays. El idioma se elige con `?lang=` (por defecto español); añadir otro idioma
@@ -164,6 +171,33 @@ window.HB = (function () {
    * mensajes de otros canales (`onOverlay(channel, data)`). Reconecta solo con espera creciente.
    */
   var socket = null;
+
+  // ---- Estado propio de un overlay personalizado (lo guarda HiveBuzz; sobrevive a recargas y reinicios) ----
+  var stateValue = null;
+  /** Hay un cambio del estado sin enviar: mientras tanto no se acepta el que llegue del servidor (sería viejo). */
+  var stateDirty = false;
+  var stateTimer = null;
+  function flushState() {
+    stateTimer = null;
+    if (!stateDirty || !socket || socket.readyState !== 1) return;
+    try {
+      socket.send(JSON.stringify({ type: "state", data: stateValue }));
+      stateDirty = false;
+    } catch (e) { /* se reintenta al reconectar */ }
+  }
+  var state = {
+    /** Último estado conocido (o `null`). Llega al conectar, antes de cualquier evento: ver `onState`. */
+    get: function () { return stateValue; },
+    /** Guarda el estado (un objeto JSON, máximo 64 KB). Se agrupa: varias llamadas seguidas son un solo envío. */
+    set: function (obj) {
+      if (!custom || !obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+      stateValue = obj;
+      stateDirty = true;
+      if (!stateTimer) stateTimer = setTimeout(flushState, 500);
+      return true;
+    }
+  };
+
   /** Avisa a HiveBuzz de que el overlay ya está mostrando la alerta `id` (para sincronizar su sonido). */
   function shown(id) {
     if (!id || !socket || socket.readyState !== 1) return;
@@ -175,8 +209,9 @@ window.HB = (function () {
     if (preview) document.body.classList.add("hb-preview");
     var dot = document.getElementById("hb-dot");
     var delay = 1000;
-    var configChannel = "config:" + opts.id;
+    var configChannel = custom ? "config" : "config:" + opts.id;
     var firstConfig = true;
+    var firstState = true;
     // El servidor reenvía el historial en cada conexión: lo ya mostrado no se repite al reconectar.
     var seen = {};
     var seenOrder = [];
@@ -193,16 +228,17 @@ window.HB = (function () {
 
     function connect() {
       var proto = location.protocol === "https:" ? "wss:" : "ws:";
-      var ws = new WebSocket(proto + "//" + location.host + "/ws?token=" + encodeURIComponent(token));
+      var path = custom ? "/o/" + token + "/ws" : "/ws?token=" + encodeURIComponent(token);
+      var ws = new WebSocket(proto + "//" + location.host + path);
       socket = ws;
-      ws.onopen = function () { delay = 1000; if (dot) dot.classList.remove("show"); };
+      ws.onopen = function () { delay = 1000; if (dot) dot.classList.remove("show"); flushState(); };
       ws.onmessage = function (m) {
         var msg;
         try { msg = JSON.parse(m.data); } catch (e) { return; }
         try {
           if (msg.type === "overlay") {
             if (msg.channel === configChannel && msg.data) {
-              applyStyle(msg.data);
+              if (!custom) applyStyle(msg.data);
               if (opts.onConfig) opts.onConfig(msg.data, firstConfig);
               firstConfig = false;
             } else if (msg.channel === "fonts") {
@@ -210,6 +246,16 @@ window.HB = (function () {
             } else if (opts.onOverlay) {
               opts.onOverlay(msg.channel, msg.data);
             }
+          } else if (msg.type === "state" && custom) {
+            if (!stateDirty) stateValue = msg.data && typeof msg.data === "object" ? msg.data : null;
+            if (opts.onState) opts.onState(stateValue, firstState);
+            firstState = false;
+          } else if (msg.type === "reload" && custom) {
+            location.reload();
+          } else if (msg.type === "reset" && custom) {
+            stateValue = null;
+            stateDirty = false;
+            if (opts.onReset) opts.onReset(); else location.reload();
           } else if (msg.type === "history") {
             if (Array.isArray(msg.events)) msg.events.forEach(function (e) { deliver(e, true); });
           } else if (msg.type === "event") {
@@ -229,7 +275,7 @@ window.HB = (function () {
   }
 
   return {
-    params: params, token: token, preview: preview,
+    params: params, token: token, preview: preview, custom: custom, state: state,
     t: t, el: el, img: img, coinsLabel: coinsLabel, platformBadge: platformBadge, isHttps: isHttps, isLocalMedia: isLocalMedia,
     fmt: fmt, clamp: clamp, userColor: userColor, trim: trim, expireAfter: expireAfter,
     applyStyle: applyStyle, start: start, shown: shown

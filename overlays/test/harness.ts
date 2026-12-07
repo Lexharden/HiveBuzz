@@ -127,3 +127,40 @@ export function gift(name: string, coins: number, count = 1, image = "", u: User
 export function simple(type: string, u: UserOverrides = {}) {
   return { id: `e${++seq}`, type, user: user(u), ts: 1 };
 }
+
+// ---- Overlays personalizados (SDK v1) ----
+
+export const CUSTOM_TOKEN = "ab".repeat(32);
+
+/**
+ * Carga una página de overlay personalizado como la serviría HiveBuzz en `/o/<token>/`. jsdom no descarga
+ * `<script src="/sdk/v1/hivebuzz.js">`, así que el SDK se inserta en línea en su lugar.
+ */
+export function loadCustom(body: string, opts: LoadOptions = {}): Page {
+  FakeSocket.instances = [];
+  opts.beforeLoad?.();
+  const js = readFileSync(join(OVERLAYS_DIR, "common.js"), "utf8");
+  const html = `<!doctype html><html><head><script>${js}</script></head><body><div id="hb-root"></div>${body}</body></html>`;
+  const dom = new JSDOM(html, {
+    url: `http://127.0.0.1:17892/o/${CUSTOM_TOKEN}/${opts.query ?? ""}`,
+    runScripts: "dangerously",
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      (window as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
+    },
+  });
+  const socket = FakeSocket.instances[0];
+  if (!socket) throw new Error("el overlay personalizado no abrió un WebSocket");
+  socket.onopen?.();
+  const win = dom.window as unknown as Window & typeof globalThis;
+  const root = win.document.getElementById("hb-root") as HTMLElement;
+  return {
+    dom,
+    win,
+    doc: win.document,
+    socket,
+    root,
+    send: (msg) => socket.onmessage?.({ data: JSON.stringify(msg) }),
+    sendRaw: (text) => socket.onmessage?.({ data: text }),
+  };
+}
