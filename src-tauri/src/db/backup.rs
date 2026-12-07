@@ -7,13 +7,16 @@ impl Db {
     /// Sustituye la configuración (reglas, metas, timers, overlays, bibliotecas, perfiles y los
     /// ajustes de la lista blanca) por la del paquete, todo en una transacción: o entra entero o no entra.
     /// No toca viewers, puntos, donaciones ni el log de eventos (son datos de la comunidad).
+    ///
+    /// Los overlays personalizados se **suman**: los del paquete se añaden o actualizan (por id) y los que ya había
+    /// se quedan con su configuración, porque uno vinculado a una carpeta de este equipo nunca viaja en un paquete.
     pub async fn replace_config(&self, b: &Bundle, now_ms: i64) -> Result<()> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         for stmt in [
             "DELETE FROM rules",
             "DELETE FROM goals",
             "DELETE FROM timers",
-            "DELETE FROM overlay_config",
+            "DELETE FROM overlay_config WHERE id NOT LIKE 'custom-%'",
             "DELETE FROM sounds",
             "DELETE FROM media",
             "DELETE FROM profiles",
@@ -48,8 +51,36 @@ impl Db {
                 .execute(&mut *tx)
                 .await?;
         }
+        for c in &b.custom_overlays {
+            // La URL se conserva salvo que ya la use otro overlay de este equipo.
+            let clash: Option<String> = sqlx::query_scalar("SELECT id FROM custom_overlays WHERE token = ?1 AND id <> ?2")
+                .bind(&c.token)
+                .bind(&c.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let token = if clash.is_some() { crate::secrets::generate_token() } else { c.token.clone() };
+            let state = c.state.as_ref().map(serde_json::to_string).transpose()?;
+            sqlx::query(
+                "INSERT INTO custom_overlays (id, token, source, path, manifest, state, created_ms, updated_ms) \
+                 VALUES (?1, ?2, 'imported', NULL, ?3, ?4, ?5, ?6) \
+                 ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest, state = excluded.state, updated_ms = excluded.updated_ms \
+                 WHERE custom_overlays.source = 'imported'",
+            )
+            .bind(&c.id)
+            .bind(&token)
+            .bind(serde_json::to_string(&c.manifest)?)
+            .bind(state)
+            .bind(c.created_ms)
+            .bind(now_ms)
+            .execute(&mut *tx)
+            .await?;
+        }
         for (id, cfg) in &b.overlays {
-            sqlx::query("INSERT INTO overlay_config (id, json) VALUES (?1, ?2)").bind(id).bind(serde_json::to_string(cfg)?).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO overlay_config (id, json) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET json = excluded.json")
+                .bind(id)
+                .bind(serde_json::to_string(cfg)?)
+                .execute(&mut *tx)
+                .await?;
         }
         for s in &b.sounds {
             sqlx::query("INSERT INTO sounds (id, name, file, volume, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)")

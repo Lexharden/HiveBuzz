@@ -12,6 +12,21 @@ use serde::{Deserialize, Serialize};
 /// Prefijo de los ids internos (`custom-<uuid>`); nunca coincide con el de un overlay integrado.
 pub const ID_PREFIX: &str = "custom-";
 
+/// Id nuevo: `custom-` + 32 dígitos hexadecimales.
+pub fn new_id() -> String {
+    format!("{ID_PREFIX}{}", uuid::Uuid::new_v4().simple())
+}
+
+/// `custom-` + 32 dígitos hexadecimales: lo único que se usa como nombre de carpeta en el almacén.
+pub fn is_valid_id(id: &str) -> bool {
+    id.strip_prefix(ID_PREFIX).is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Token de URL bien formado (64 dígitos hexadecimales en minúscula, como los de `secrets::generate_token`).
+pub fn is_valid_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// Cómo llegó el overlay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -5,8 +5,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Sin publicar]
 
 ### Añadido
+- **Overlays personalizados** (*Overlays → Mis overlays*): importa un overlay hecho por otros (`.html` o paquete `.hbo`), créalo desde una plantilla (*Últimos eventos*, *Lista de donadores*, *Barra de meta* y el ejemplo *Árbol de donadores*: cada donador es una esfera y el árbol se enciende al llegar a la meta) o vincula una carpeta para crear el tuyo con HTML y JavaScript: se recarga solo al guardar. Cada uno tiene su URL, vista previa, ajustes propios (los declara su manifiesto y HiveBuzz dibuja el formulario), estado guardado que sobrevive a reinicios y *Exportar .hbo* para compartirlo. Funcionan solo en tu equipo, en un puerto aparte, sin acceso a internet ni a reglas o acciones: solo leen los eventos del LIVE. Guía para creadores en `docs/overlays-sdk.md`.
 - Licencia **MIT** (`LICENSE`).
 - El flujo de release puede **firmar los instaladores de Windows con SignPath** (opcional, gratis para open source; ver README). Los archivos del auto-update se regeneran tras la firma.
+
+### Mejorado
+- **La copia de seguridad incluye los overlays personalizados importados** (archivos, ajustes y estado). Los vinculados a una carpeta son de cada equipo y no viajan; al importar una copia, los personalizados se suman a los que ya tienes en lugar de borrarlos.
 
 ## [0.6.1] - 2026-11-25
 

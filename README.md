@@ -185,6 +185,12 @@ desde `/fonts` con el mismo token, así que no dependen de Internet en directo. 
 (hasta 8 capas `text`/`image` con `x`, `y` en %), y *Overlays → Exportar/Importar tema* comparte el estilo como `.json`
 (formato `hivebuzzTheme: 1`; solo opciones de estilo, validadas contra el esquema del overlay de destino).
 
+**Overlays personalizados.** *Overlays → Mis overlays* importa un `.html` o un paquete `.hbo`, crea uno desde una
+plantilla o vincula una carpeta (modo desarrollo: se recarga al guardar). Se sirven en otro origen (puerto HTTP + 2, y
+HTTPS + 3) con un token por overlay en la ruta (`/o/<token>/`), CSP sin red externa, y solo reciben los eventos y canales
+públicos que declara su manifiesto; lo único que pueden enviar es su propio estado (≤ 64 KB). Referencia para
+creadores: [`docs/overlays-sdk.md`](docs/overlays-sdk.md).
+
 Seguridad del servidor local:
 
 - Toda petición exige el token (`?token=`), comparado en tiempo constante. Se genera al primer

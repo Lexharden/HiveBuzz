@@ -286,6 +286,12 @@ pub fn safe_rel_path(rel: &str) -> Option<PathBuf> {
     out.components().all(|c| matches!(c, Component::Normal(_))).then_some(out)
 }
 
+/// Archivo que puede formar parte de un overlay: ruta segura, extensión permitida y no es basura de sistema.
+pub fn allowed_file(rel: &str) -> bool {
+    let ext = Path::new(rel).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    safe_rel_path(rel).is_some() && ALLOWED_EXT.contains(&ext.as_str()) && !is_junk(rel)
+}
+
 /// Nombres de dispositivo de Windows (`CON`, `NUL`, `COM1`…), con o sin extensión.
 fn is_reserved(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();

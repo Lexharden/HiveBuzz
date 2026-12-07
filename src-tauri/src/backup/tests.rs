@@ -307,6 +307,7 @@ fn risky_actions_are_counted_across_rules_and_profiles() {
         fonts: vec![],
         profiles: vec![],
         gifts: vec![],
+        custom_overlays: vec![],
     };
     assert!(risky_actions(&bundle).is_empty(), "noop no es una acción de riesgo");
     let with = |kind: &str| {
@@ -474,4 +475,106 @@ fn imported_gifts_are_validated_and_rekeyed() {
     assert_eq!(b.gifts.len(), 1);
     assert_eq!((b.gifts[0].key.as_str(), b.gifts[0].name_es.as_deref(), b.gifts[0].manual), ("5655", Some("Rosa"), true));
     assert_eq!(skipped.iter().filter(|s| s.starts_with("regalo")).count(), 4, "{skipped:?}");
+}
+
+// ---- Overlays personalizados ----
+
+const CUSTOM_A: &str = "custom-0123456789abcdef0123456789abcdef";
+const CUSTOM_LINKED: &str = "custom-fedcba9876543210fedcba9876543210";
+
+fn custom_row(id: &str, token_byte: &str, source: Source, path: Option<&str>) -> crate::custom_overlays::CustomOverlayRow {
+    crate::custom_overlays::CustomOverlayRow {
+        id: id.into(),
+        token: token_byte.repeat(32),
+        source,
+        path: path.map(Into::into),
+        manifest: json!({"sdk": 1, "name": format!("Overlay {id}"), "entry": "index.html", "settings": [{"key": "n", "kind": "number", "default": 3, "min": 1, "max": 9}]}).to_string(),
+        created_ms: 1,
+        updated_ms: 1,
+    }
+}
+
+#[tokio::test]
+async fn imported_custom_overlays_travel_with_files_config_and_state_but_linked_ones_do_not() {
+    let src = populated().await;
+    std::fs::create_dir_all(src.path("custom-overlays/custom-0123456789abcdef0123456789abcdef/img")).unwrap();
+    std::fs::write(src.path(&format!("custom-overlays/{CUSTOM_A}/index.html")), "<p>árbol</p>").unwrap();
+    std::fs::write(src.path(&format!("custom-overlays/{CUSTOM_A}/img/esfera.png")), b"PNG").unwrap();
+    src.db.insert_custom_overlay(&custom_row(CUSTOM_A, "ab", Source::Imported, None)).await.unwrap();
+    src.db.set_overlay_config(CUSTOM_A, r#"{"n":7}"#).await.unwrap();
+    src.db.set_custom_overlay_state(CUSTOM_A, Some(r#"{"balls":["ana"]}"#)).await.unwrap();
+    src.db.insert_custom_overlay(&custom_row(CUSTOM_LINKED, "cd", Source::Linked, Some("C:/mis-overlays/x"))).await.unwrap();
+    src.db.set_overlay_config(CUSTOM_LINKED, r#"{"n":2}"#).await.unwrap();
+
+    let file = src.path("backup.zip");
+    let summary = export(&src.db, src.dir.path(), &file, "0.1.0", 1).await.unwrap();
+    assert_eq!((summary.custom_overlays, summary.overlays), (1, 2), "alerts + el importado");
+    assert!(summary.skipped.iter().any(|s| s.contains("carpeta vinculada")), "{:?}", summary.skipped);
+
+    // Destino con su propio overlay vinculado: la restauración no lo toca.
+    let dst = Install::new().await;
+    dst.db.insert_custom_overlay(&custom_row(CUSTOM_LINKED, "ef", Source::Linked, Some("D:/otro"))).await.unwrap();
+    dst.db.set_overlay_config(CUSTOM_LINKED, r#"{"n":5}"#).await.unwrap();
+    stage_import(&file, dst.dir.path()).unwrap();
+    let applied = apply_pending(&dst.db, dst.dir.path(), 9).await.unwrap().unwrap();
+    assert_eq!(applied.custom_overlays, 1);
+
+    let row = dst.db.get_custom_overlay(CUSTOM_A).await.unwrap().unwrap();
+    assert_eq!((row.source, row.token.as_str()), (Source::Imported, "ab".repeat(32).as_str()), "la URL se conserva");
+    assert_eq!(std::fs::read_to_string(dst.path(&format!("custom-overlays/{CUSTOM_A}/index.html"))).unwrap(), "<p>árbol</p>");
+    assert_eq!(std::fs::read(dst.path(&format!("custom-overlays/{CUSTOM_A}/img/esfera.png"))).unwrap(), b"PNG");
+    assert_eq!(dst.db.get_overlay_config(CUSTOM_A).await.unwrap().as_deref(), Some(r#"{"n":7}"#));
+    assert_eq!(dst.db.get_custom_overlay_state(CUSTOM_A).await.unwrap().as_deref(), Some(r#"{"balls":["ana"]}"#));
+    let linked = dst.db.get_custom_overlay(CUSTOM_LINKED).await.unwrap().unwrap();
+    assert_eq!(linked.path.as_deref(), Some("D:/otro"));
+    assert_eq!(dst.db.get_overlay_config(CUSTOM_LINKED).await.unwrap().as_deref(), Some(r#"{"n":5}"#));
+
+    // Restaurar otra vez el mismo paquete actualiza (no duplica).
+    stage_import(&file, dst.dir.path()).unwrap();
+    apply_pending(&dst.db, dst.dir.path(), 10).await.unwrap().unwrap();
+    assert_eq!(dst.db.list_custom_overlays().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn hostile_custom_overlays_in_a_package_are_dropped_not_extracted() {
+    let dst = Install::new().await;
+    let file = dst.path("evil.zip");
+    let manifest = json!({"sdk": 1, "name": "x", "entry": "index.html"});
+    let entry = |id: &str, token: &str, files: Value, state: Value| json!({"id": id, "token": token, "manifest": manifest, "createdMs": 1, "files": files, "state": state});
+    let good_token = "1".repeat(64);
+    zip_with(
+        &file,
+        &config(json!({
+            "customOverlays": [
+                entry("custom-../../fuera", &"2".repeat(64), json!(["index.html"]), Value::Null),
+                entry("custom-11111111111111111111111111111111", &"3".repeat(64), json!(["index.html", "../fuera.js"]), Value::Null),
+                entry("custom-22222222222222222222222222222222", &"4".repeat(64), json!(["index.html", "virus.exe"]), Value::Null),
+                entry("custom-33333333333333333333333333333333", &"5".repeat(64), json!(["index.html", "falta.js"]), Value::Null),
+                entry("custom-44444444444444444444444444444444", "corto", json!(["index.html"]), Value::Null),
+                entry("custom-55555555555555555555555555555555", &good_token, json!(["index.html"]), json!([1, 2])),
+            ],
+            "overlays": { "custom-99999999999999999999999999999999": {"n": 1} }
+        })),
+        &[
+            ("custom-overlays/custom-11111111111111111111111111111111/index.html", b"x"),
+            ("custom-overlays/custom-11111111111111111111111111111111/../fuera.js", b"x"),
+            ("custom-overlays/custom-22222222222222222222222222222222/index.html", b"x"),
+            ("custom-overlays/custom-22222222222222222222222222222222/virus.exe", b"MZ"),
+            ("custom-overlays/custom-33333333333333333333333333333333/index.html", b"x"),
+            ("custom-overlays/custom-44444444444444444444444444444444/index.html", b"x"),
+            ("custom-overlays/custom-55555555555555555555555555555555/index.html", b"<p>ok</p>"),
+        ],
+    );
+    let (bundle, skipped) = inspect(&file).unwrap();
+    assert_eq!(bundle.custom_overlays.len(), 1, "{skipped:?}");
+    let ok = &bundle.custom_overlays[0];
+    assert_eq!((ok.id.as_str(), ok.state.clone()), ("custom-55555555555555555555555555555555", None), "el estado que no es un objeto se descarta");
+    assert!(bundle.overlays.is_empty(), "configuración de un personalizado que no viene en el paquete");
+    assert!(skipped.len() >= 7, "{skipped:?}");
+
+    stage_import(&file, dst.dir.path()).unwrap();
+    apply_pending(&dst.db, dst.dir.path(), 1).await.unwrap().unwrap();
+    let dirs: Vec<String> = std::fs::read_dir(dst.path("custom-overlays")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(dirs, ["custom-55555555555555555555555555555555"]);
+    assert!(!dst.path("fuera.js").exists() && !dst.path("custom-overlays/fuera.js").exists());
 }
