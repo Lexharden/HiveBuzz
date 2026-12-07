@@ -62,7 +62,8 @@ mod tests {
     #[test]
     fn every_configurable_overlay_has_a_page_and_vice_versa() {
         let mut pages: Vec<_> = ids().collect();
-        let mut defs: Vec<_> = registry().iter().map(|d| d.id).collect();
+        let all = registry();
+        let mut defs: Vec<&str> = all.iter().map(|d| d.id.as_ref()).collect();
         pages.sort_unstable();
         defs.sort_unstable();
         assert_eq!(pages, defs);
