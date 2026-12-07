@@ -1,0 +1,13 @@
+{
+  "sdk": 1,
+  "name": "Últimos eventos",
+  "version": "1.0.0",
+  "author": "HiveBuzz",
+  "description": "Plantilla mínima: muestra los últimos regalos, follows y suscripciones. Ideal para empezar.",
+  "size": { "width": 420, "height": 400 },
+  "subscribe": { "events": ["gift", "follow", "subscribe", "share"] },
+  "settings": [
+    { "key": "maxItems", "label": { "es": "Eventos visibles", "en": "Visible events" }, "kind": "number", "default": 5, "min": 1, "max": 20 },
+    { "key": "accent", "label": { "es": "Color de acento", "en": "Accent color" }, "kind": "color", "default": "#ffc113", "group": "style" }
+  ]
+}

@@ -5,12 +5,27 @@
 pub mod schema;
 pub mod theme;
 
+use std::sync::{Arc, OnceLock};
+
 use serde_json::{Map, Value};
 
 use crate::db::Db;
 use crate::error::{AppError, Result};
 use crate::overlay::OverlayHub;
 use schema::{alert_screen_id, find, registry, OverlayDef, DEFAULT_ALERT_SCREENS, MAX_ALERT_SCREENS};
+
+/// Overlays definidos en tiempo de ejecución (los personalizados): su esquema sale de su manifiesto.
+pub trait CustomDefs: Send + Sync {
+    /// Esquema de un overlay personalizado (las etiquetas no importan aquí: solo se valida).
+    fn custom_def(&self, id: &str) -> Option<OverlayDef>;
+    /// Ids de todos los overlays personalizados.
+    fn custom_ids(&self) -> Vec<String>;
+}
+
+/// Prefijo de los ids de los overlays personalizados (ver `custom_overlays::ID_PREFIX`).
+fn is_custom_id(id: &str) -> bool {
+    id.starts_with(crate::custom_overlays::ID_PREFIX)
+}
 
 /// Ajuste con cuántas pantallas de alertas hay creadas.
 const SCREENS_KEY: &str = "alert_screens";
@@ -24,30 +39,48 @@ pub fn channel(id: &str) -> String {
 pub struct OverlayConfigService {
     db: Db,
     hub: OverlayHub,
+    /// Overlays personalizados (se enchufan después de crear el servicio; compartido entre clones).
+    custom: Arc<OnceLock<Arc<dyn CustomDefs>>>,
 }
 
 impl OverlayConfigService {
     pub fn new(db: Db, hub: OverlayHub) -> Self {
-        Self { db, hub }
+        Self { db, hub, custom: Arc::default() }
+    }
+
+    /// Enchufa los overlays personalizados (una sola vez).
+    pub fn attach_custom(&self, custom: Arc<dyn CustomDefs>) {
+        let _ = self.custom.set(custom);
     }
 
     pub fn defs(&self) -> Vec<OverlayDef> {
         registry()
     }
 
-    fn def(id: &str) -> Result<OverlayDef> {
-        find(id).ok_or_else(|| AppError::Invalid(format!("overlay desconocido: «{id}»")))
+    /// Integrados y personalizados.
+    fn all_defs(&self) -> Vec<OverlayDef> {
+        let mut all = registry();
+        if let Some(c) = self.custom.get() {
+            all.extend(c.custom_ids().iter().filter_map(|id| c.custom_def(id)));
+        }
+        all
+    }
+
+    fn def(&self, id: &str) -> Result<OverlayDef> {
+        find(id)
+            .or_else(|| self.custom.get().and_then(|c| c.custom_def(id)))
+            .ok_or_else(|| AppError::Invalid(format!("overlay desconocido: «{id}»")))
     }
 
     /// Configuración completa (valores por defecto + lo que el usuario cambió).
     pub async fn get(&self, id: &str) -> Result<Map<String, Value>> {
-        let def = Self::def(id)?;
+        let def = self.def(id)?;
         Ok(def.merged(&self.stored(id).await?))
     }
 
     /// Aplica un parche validado y lo publica. Si algo del parche es inválido no se aplica nada.
     pub async fn set(&self, id: &str, patch: &Map<String, Value>) -> Result<Map<String, Value>> {
-        let def = Self::def(id)?;
+        let def = self.def(id)?;
         let valid = def.validate_patch(patch)?;
         let mut stored = self.stored(id).await?;
         stored.extend(valid);
@@ -87,7 +120,7 @@ impl OverlayConfigService {
 
     /// Vuelve a los valores por defecto.
     pub async fn reset(&self, id: &str) -> Result<Map<String, Value>> {
-        let def = Self::def(id)?;
+        let def = self.def(id)?;
         self.db.delete_overlay_config(id).await?;
         let merged = def.defaults();
         self.publish(id, &merged);
@@ -97,7 +130,7 @@ impl OverlayConfigService {
     /// Lo que el usuario cambió en cada overlay (sin los valores por defecto), por id.
     pub async fn stored_all(&self) -> Result<Map<String, Value>> {
         let mut out = Map::new();
-        for def in registry() {
+        for def in self.all_defs() {
             let stored = self.stored(&def.id).await?;
             if !stored.is_empty() {
                 out.insert(def.id.into_owned(), Value::Object(stored));
@@ -107,10 +140,11 @@ impl OverlayConfigService {
     }
 
     /// Sustituye la configuración de todos los overlays por la dada (aplicar un perfil). Los que no
-    /// aparecen vuelven a sus valores por defecto. Si algo es inválido no se cambia nada.
+    /// aparecen vuelven a sus valores por defecto. Si algo es inválido no se cambia nada. Un overlay personalizado
+    /// que ya no existe (o es de otro equipo) se ignora: no es motivo para no aplicar el resto.
     pub async fn replace_all_stored(&self, all: &Map<String, Value>) -> Result<()> {
         let mut valid: Vec<(schema::Str, Map<String, Value>)> = Vec::new();
-        for def in registry() {
+        for def in self.all_defs() {
             let patch = match all.get(def.id.as_ref()) {
                 Some(Value::Object(m)) => def.validate_patch(m)?,
                 Some(_) => return Err(AppError::Invalid(format!("configuración inválida para «{}»", def.id))),
@@ -118,7 +152,7 @@ impl OverlayConfigService {
             };
             valid.push((def.id, patch));
         }
-        if let Some(unknown) = all.keys().find(|k| find(k).is_none()) {
+        if let Some(unknown) = all.keys().find(|k| find(k).is_none() && !is_custom_id(k)) {
             return Err(AppError::Invalid(format!("overlay desconocido: «{unknown}»")));
         }
         for (id, patch) in valid {
@@ -135,11 +169,24 @@ impl OverlayConfigService {
     /// Publica la configuración de todos los overlays (al arrancar), para que cualquiera que se
     /// conecte la reciba de inmediato.
     pub async fn publish_all(&self) -> Result<()> {
-        for def in registry() {
+        for def in self.all_defs() {
             let merged = def.merged(&self.stored(&def.id).await?);
             self.publish(&def.id, &merged);
         }
         Ok(())
+    }
+
+    /// Vuelve a publicar la configuración de un overlay (p. ej. un personalizado cuyo manifiesto cambió).
+    pub async fn publish_one(&self, id: &str) -> Result<()> {
+        let def = self.def(id)?;
+        let merged = def.merged(&self.stored(id).await?);
+        self.publish(id, &merged);
+        Ok(())
+    }
+
+    /// Deja de publicar la configuración de un overlay que ya no existe.
+    pub fn forget(&self, id: &str) {
+        self.hub.forget_retained(&channel(id));
     }
 
     fn publish(&self, id: &str, cfg: &Map<String, Value>) {

@@ -48,10 +48,12 @@ pub enum Topic {
     Jar,
     Spotify,
     Queue,
+    /// La lista de overlays personalizados (añadidos, borrados, recargados, con errores…).
+    CustomOverlays,
 }
 
 /// Todos los temas que pueden llegar por el hub (si el receptor se queda atrás, se avisan todos).
-const HUB_TOPICS: [Topic; 6] = [Topic::Goals, Topic::Timers, Topic::Poll, Topic::Wheel, Topic::Jar, Topic::Spotify];
+const HUB_TOPICS: [Topic; 7] = [Topic::Goals, Topic::Timers, Topic::Poll, Topic::Wheel, Topic::Jar, Topic::Spotify, Topic::CustomOverlays];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UiChanged {
@@ -67,6 +69,7 @@ pub fn topic_for_channel(channel: &str) -> Option<Topic> {
         crate::interact::wheel::CHANNEL => Topic::Wheel,
         crate::jar::CHANNEL => Topic::Jar,
         crate::spotify::CHANNEL | crate::spotify::QUEUE_CHANNEL => Topic::Spotify,
+        crate::custom_overlays::service::UI_CHANNEL => Topic::CustomOverlays,
         _ => return None,
     })
 }

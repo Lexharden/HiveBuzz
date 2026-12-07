@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Lista de donadores</title>
+<style>
+  :root { --accent: #ffc113; }
+  html, body { margin: 0; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  .card { margin: 12px; padding: 12px 16px; border-radius: 12px; background: rgba(20, 20, 24, 0.85); }
+  h2 { margin: 0 0 8px; font-size: 18px; color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  .rank { width: 24px; text-align: center; font-weight: 800; }
+  .row img { width: 28px; height: 28px; border-radius: 50%; }
+  .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .coins { font-weight: 700; color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="card"><h2 id="title"></h2><div id="rows"></div></div>
+<script src="/sdk/v1/hivebuzz.js"></script>
+<script>
+  // El ranking lo calcula HiveBuzz y llega por el canal «leaderboard» (declarado en manifest.json).
+  var cfg = { title: "Top donadores", scope: "session", size: 5 };
+  var data = null;
+
+  function render() {
+    document.getElementById("title").textContent = cfg.title;
+    var rows = document.getElementById("rows");
+    rows.textContent = "";
+    var list = (data && data[cfg.scope]) || [];
+    if (list.length === 0) rows.appendChild(HB.el("div", "row", "—"));
+    list.slice(0, cfg.size).forEach(function (d, i) {
+      var row = HB.el("div", "row");
+      row.appendChild(HB.el("span", "rank", i + 1));
+      var avatar = HB.img(d.avatar);
+      if (avatar) row.appendChild(avatar);
+      row.appendChild(HB.el("span", "name", d.nickname || d.uniqueId));
+      row.appendChild(HB.el("span", "coins", HB.fmt(d.coins)));
+      rows.appendChild(row);
+    });
+  }
+
+  HB.start({
+    onConfig: function (c) {
+      cfg = c;
+      document.documentElement.style.setProperty("--accent", c.accent);
+      render();
+    },
+    onOverlay: function (channel, d) {
+      if (channel === "leaderboard") { data = d; render(); }
+    }
+  });
+  render();
+</script>
+</body>
+</html>

@@ -53,6 +53,11 @@ pub struct AppInfo {
     pub server_error: Option<String>,
     pub https_port: Option<u16>,
     pub https_error: Option<String>,
+    /// Servidor de los overlays personalizados (otro origen, el puerto del HTTP + 2) y su HTTPS (+ 3).
+    pub custom_port: Option<u16>,
+    pub custom_error: Option<String>,
+    pub custom_https_port: Option<u16>,
+    pub custom_https_error: Option<String>,
     pub overlays: Vec<OverlayInfo>,
     /// `http://127.0.0.1:<puerto>/media`: base para mostrar miniaturas de la biblioteca de medios.
     pub media_base: String,
@@ -105,6 +110,10 @@ pub async fn get_app_info(state: State<'_, AppState>) -> Result<AppInfo> {
         server_error: state.server_error.clone(),
         https_port: state.https_port,
         https_error: state.https_error.clone(),
+        custom_port: state.custom_port,
+        custom_error: state.custom_error.clone(),
+        custom_https_port: state.custom_https_port,
+        custom_https_error: state.custom_https_error.clone(),
         overlays: registry()
             .into_iter()
             .map(|d| OverlayInfo {

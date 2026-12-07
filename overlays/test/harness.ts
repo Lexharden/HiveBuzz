@@ -137,10 +137,29 @@ export const CUSTOM_TOKEN = "ab".repeat(32);
  * `<script src="/sdk/v1/hivebuzz.js">`, así que el SDK se inserta en línea en su lugar.
  */
 export function loadCustom(body: string, opts: LoadOptions = {}): Page {
+  const js = readFileSync(join(OVERLAYS_DIR, "common.js"), "utf8");
+  return loadCustomPage(`<!doctype html><html><head><script>${js}</script></head><body><div id="hb-root"></div>${body}</body></html>`, opts);
+}
+
+const TEMPLATES_DIR = join(OVERLAYS_DIR, "..", "src-tauri", "resources", "overlay-templates");
+const SDK_TAG = '<script src="/sdk/v1/hivebuzz.js"></script>';
+
+/** Carga una plantilla incluida con la app (su `index.html` tal cual, con el SDK en línea). */
+export function loadTemplate(name: string, opts: LoadOptions = {}): Page {
+  const page = readFileSync(join(TEMPLATES_DIR, name, "index.html"), "utf8");
+  if (!page.includes(SDK_TAG)) throw new Error(`la plantilla ${name} no carga el SDK`);
+  const js = readFileSync(join(OVERLAYS_DIR, "common.js"), "utf8");
+  return loadCustomPage(page.replace(SDK_TAG, () => `<script>${js}</script>`), opts);
+}
+
+/** Manifiesto de una plantilla. */
+export function templateManifest(name: string): { settings: { key: string; default: unknown }[] } {
+  return JSON.parse(readFileSync(join(TEMPLATES_DIR, name, "manifest.json"), "utf8"));
+}
+
+function loadCustomPage(html: string, opts: LoadOptions): Page {
   FakeSocket.instances = [];
   opts.beforeLoad?.();
-  const js = readFileSync(join(OVERLAYS_DIR, "common.js"), "utf8");
-  const html = `<!doctype html><html><head><script>${js}</script></head><body><div id="hb-root"></div>${body}</body></html>`;
   const dom = new JSDOM(html, {
     url: `http://127.0.0.1:17892/o/${CUSTOM_TOKEN}/${opts.query ?? ""}`,
     runScripts: "dangerously",
@@ -153,7 +172,7 @@ export function loadCustom(body: string, opts: LoadOptions = {}): Page {
   if (!socket) throw new Error("el overlay personalizado no abrió un WebSocket");
   socket.onopen?.();
   const win = dom.window as unknown as Window & typeof globalThis;
-  const root = win.document.getElementById("hb-root") as HTMLElement;
+  const root = (win.document.getElementById("hb-root") ?? win.document.body) as HTMLElement;
   return {
     dom,
     win,

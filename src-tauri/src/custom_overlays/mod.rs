@@ -5,6 +5,7 @@
 
 pub mod manifest;
 pub mod package;
+pub mod service;
 
 use serde::{Deserialize, Serialize};
 

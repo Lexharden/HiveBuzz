@@ -32,7 +32,7 @@ pub const HTML_EXT: &[&str] = &["html", "htm"];
 /// Lo único que puede haber dentro de un overlay: páginas, código, estilos, datos, imágenes, audio, vídeo,
 /// fuentes y modelos 3D. Nada ejecutable fuera del navegador.
 pub const ALLOWED_EXT: &[&str] = &[
-    "html", "htm", "js", "mjs", "css", "json", "txt", "md", // páginas, código y datos
+    "html", "htm", "js", "mjs", "ts", "css", "json", "txt", "md", // páginas, código (y sus tipos) y datos
     "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico", // imágenes
     "mp3", "ogg", "wav", "m4a", "mp4", "webm", // audio y vídeo
     "woff", "woff2", "ttf", "otf", // fuentes
@@ -291,6 +291,153 @@ fn is_reserved(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
+}
+
+// ---- Carpetas (overlays vinculados, plantillas y exportación) ------------------------------------------
+
+/// Un archivo de una carpeta de overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirFile {
+    /// Ruta relativa separada por `/`.
+    pub rel: String,
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+/// Archivos de una carpeta de overlay, con las mismas reglas que un paquete: se descarta la basura del sistema y un
+/// enlace simbólico, una ruta peligrosa, una extensión no permitida o pasarse de los límites es un error.
+pub fn collect_dir(dir: &Path) -> Result<Vec<DirFile>> {
+    fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<DirFile>, total: &mut u64) -> Result<()> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<std::io::Result<_>>()?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if is_junk(&rel) {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(entry.path())?;
+            if meta.file_type().is_symlink() {
+                return Err(bad_file(&rel));
+            }
+            if meta.is_dir() {
+                if depth >= MAX_DEPTH {
+                    return Err(bad_file(&rel));
+                }
+                walk(&entry.path(), &rel, depth + 1, out, total)?;
+                continue;
+            }
+            let ext = Path::new(&name).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            if safe_rel_path(&rel).is_none() || !ALLOWED_EXT.contains(&ext.as_str()) {
+                return Err(bad_file(&rel));
+            }
+            *total = total.saturating_add(meta.len());
+            if *total > MAX_PACKAGE_BYTES {
+                return Err(too_big(MAX_PACKAGE_BYTES));
+            }
+            out.push(DirFile { rel, path: entry.path(), size: meta.len() });
+            if out.len() > MAX_FILES {
+                return Err(too_many_files());
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    let mut total = 0;
+    walk(dir, "", 0, &mut out, &mut total)?;
+    Ok(out)
+}
+
+/// Copia una carpeta de overlay (validada) a `dest`, que no debe existir. Si algo falla, `dest` no se crea.
+pub fn copy_dir(src: &Path, dest: &Path) -> Result<Inspected> {
+    let manifest = load_dir(src)?;
+    let files = collect_dir(src)?;
+    if dest.exists() {
+        return Err(AppError::Invalid(format!("la carpeta de destino ya existe: {}", dest.display())));
+    }
+    let parent = dest.parent().ok_or_else(|| AppError::Invalid("carpeta de destino no válida".into()))?;
+    std::fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
+    let copy = || -> Result<u64> {
+        let mut bytes = 0;
+        for f in &files {
+            let rel = safe_rel_path(&f.rel).ok_or_else(|| bad_file(&f.rel))?;
+            let to = tmp.join(rel);
+            if let Some(p) = to.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            bytes += std::fs::copy(&f.path, &to)?;
+        }
+        std::fs::create_dir_all(&tmp)?;
+        std::fs::rename(&tmp, dest)?;
+        Ok(bytes)
+    };
+    match copy() {
+        Ok(bytes) => Ok(Inspected { manifest, kind: SourceKind::Package, files: files.len(), bytes }),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// Empaqueta una carpeta de overlay (validada) como `.hbo`. Se escribe aparte y se mueve al terminar.
+pub fn export_dir(src: &Path, dest: &Path) -> Result<Inspected> {
+    let manifest = load_dir(src)?;
+    let files = collect_dir(src)?;
+    let tmp = dest.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+    let write = || -> Result<u64> {
+        let mut zip = zip::ZipWriter::new(File::create(&tmp)?);
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let mut bytes = 0;
+        for f in &files {
+            zip.start_file(f.rel.as_str(), options).map_err(|e| AppError::Invalid(format!("no se pudo crear el paquete: {e}")))?;
+            bytes += std::io::copy(&mut File::open(&f.path)?, &mut zip)?;
+        }
+        zip.finish().map_err(|e| AppError::Invalid(format!("no se pudo crear el paquete: {e}")))?;
+        std::fs::rename(&tmp, dest)?;
+        Ok(bytes)
+    };
+    match write() {
+        Ok(bytes) => Ok(Inspected { manifest, kind: SourceKind::Package, files: files.len(), bytes }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// Huella barata de una carpeta (rutas, tamaños y fechas de modificación) para saber si cambió algo. `None` si la
+/// carpeta no existe. No valida nada: solo mira.
+pub fn fingerprint(dir: &Path) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    fn walk(dir: &Path, depth: usize, budget: &mut usize, h: &mut std::collections::hash_map::DefaultHasher) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.filter_map(std::result::Result::ok).collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries {
+            if *budget == 0 {
+                return;
+            }
+            *budget -= 1;
+            e.file_name().hash(h);
+            let Ok(meta) = e.metadata() else { continue };
+            meta.len().hash(h);
+            if let Ok(modified) = meta.modified() {
+                modified.hash(h);
+            }
+            if meta.is_dir() && depth < MAX_DEPTH {
+                walk(&e.path(), depth + 1, budget, h);
+            }
+        }
+    }
+    if !dir.is_dir() {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut budget = MAX_FILES * 4;
+    walk(dir, 0, &mut budget, &mut h);
+    Some(h.finish())
 }
 
 // ---- Errores -------------------------------------------------------------------------------------------

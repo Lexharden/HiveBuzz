@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Barra de meta</title>
+<style>
+  :root { --bar: #ffc113; --track: #3f3f46; --h: 28px; }
+  html, body { margin: 0; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  .wrap { margin: 12px; }
+  .label { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; text-shadow: 0 1px 3px #000; }
+  .track { height: var(--h); border-radius: calc(var(--h) / 2); background: var(--track); overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--bar); transition: width .8s ease; }
+  .done .fill { animation: pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { to { filter: brightness(1.4); } }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="label"><span id="name">—</span><span id="nums"></span></div>
+  <div class="track"><div class="fill" id="fill"></div></div>
+</div>
+<script src="/sdk/v1/hivebuzz.js"></script>
+<script>
+  var cfg = { goalId: "" };
+  var goals = [];
+
+  function render() {
+    var g = goals.find(function (x) { return x.id === cfg.goalId; }) || (cfg.goalId ? null : goals[0]);
+    var wrap = document.getElementById("wrap");
+    document.getElementById("name").textContent = g ? g.name : "—";
+    document.getElementById("nums").textContent = g ? HB.fmt(g.current) + " / " + HB.fmt(g.target) : "";
+    document.getElementById("fill").style.width = (g ? HB.clamp(g.percent, 0, 100) : 0) + "%";
+    wrap.classList.toggle("done", !!g && g.current >= g.target);
+  }
+
+  HB.start({
+    onConfig: function (c) {
+      cfg = c;
+      var r = document.documentElement.style;
+      r.setProperty("--bar", c.barColor);
+      r.setProperty("--track", c.trackColor);
+      r.setProperty("--h", c.height + "px");
+      render();
+    },
+    onOverlay: function (channel, d) {
+      if (channel === "goals") { goals = (d && d.goals) || []; render(); }
+    }
+  });
+</script>
+</body>
+</html>

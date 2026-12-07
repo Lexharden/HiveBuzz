@@ -1740,7 +1740,10 @@
         "notAPackage": "No es un overlay válido: elige un archivo .html o un paquete .hbo.",
         "tooManyFiles": "El paquete tiene demasiados archivos (máximo {{max}}).",
         "badFile": "El paquete contiene un archivo no permitido: «{{file}}».",
-        "noEntry": "Falta la página del overlay: «{{file}}»."
+        "noEntry": "Falta la página del overlay: «{{file}}».",
+        "alreadyLinked": "Esa carpeta ya está vinculada.",
+        "noFolder": "No se encuentra la carpeta.",
+        "openFolder": "No se pudo abrir la carpeta: {{detail}}"
       }
     }
   }
