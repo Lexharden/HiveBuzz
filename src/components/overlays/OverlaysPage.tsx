@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, pickFile } from "../../lib/api";
 import { useUiChanged } from "../../lib/useUiChanged";
-import type { AppInfo, OverlayConfig, OverlayDef } from "../../lib/types";
+import type { AppInfo, CustomOverlay, OverlayConfig, OverlayDef } from "../../lib/types";
 import { Btn, Card, ErrorText, toast } from "../ui";
+import { CustomOverlayPanel, NewCustomOverlay, StatusDot } from "./CustomOverlays";
 import { Preview } from "./Preview";
 import { SchemaForm } from "./SchemaForm";
 
@@ -14,6 +15,9 @@ const TESTABLE = new Set(["chat", "feed", "gifts", "nowplaying", "songqueue", "j
 const isTestable = (d: OverlayDef) => TESTABLE.has(d.id) || d.screen !== undefined;
 /** Cuánto se espera antes de enviar un cambio (mientras se arrastra un color o se teclea). */
 const SEND_DELAY_MS = 120;
+/** Entrada de la lista para crear un overlay personalizado. */
+const NEW_CUSTOM = "__new";
+const isCustomId = (id: string) => id.startsWith("custom-");
 
 export function OverlaysPage({ info }: { info: AppInfo | null }) {
   const { t } = useTranslation();
@@ -24,8 +28,28 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
   const [config, setConfig] = useState<OverlayConfig>({});
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [customs, setCustoms] = useState<CustomOverlay[]>([]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const alive = useRef(true);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+
+  // La lista de personalizados se relee cuando el backend avisa (importar, borrar, guardar en la carpeta…).
+  const loadCustoms = useCallback(() => {
+    void api
+      .listCustomOverlays()
+      .then((list) => {
+        if (!alive.current) return;
+        setCustoms(list);
+        const sel = selectedRef.current;
+        if (!isCustomId(sel)) return;
+        if (!list.some((o) => o.id === sel)) setSelected("alerts");
+        // Un manifiesto que cambió puede traer ajustes nuevos.
+        else void api.getOverlayConfig(sel).then((c) => alive.current && selectedRef.current === sel && setConfig(c)).catch(() => undefined);
+      })
+      .catch(() => undefined);
+  }, []);
+  useUiChanged(["customOverlays"], loadCustoms);
 
   useEffect(() => {
     alive.current = true;
@@ -39,11 +63,14 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
   }, []);
 
   useEffect(() => {
+    setError(null);
+    if (selected === NEW_CUSTOM) return;
     void api.getOverlayConfig(selected).then((c) => alive.current && setConfig(c)).catch((e: unknown) => setError(errorMessage(e)));
   }, [selected]);
 
   const visible = defs.filter((d) => d.screen === undefined || d.screen <= screens);
   const def = visible.find((d) => d.id === selected);
+  const custom = customs.find((o) => o.id === selected);
   const nameOf = (d: OverlayDef) => t(d.name, { n: d.screen });
 
   /** Crea (o quita) pantallas de alertas; si se quita la que se está viendo, vuelve a la primera. */
@@ -123,9 +150,48 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
             {t("overlays.removeScreen")}
           </Btn>
         </div>
+        <div className="space-y-1 border-t border-zinc-800 pt-2">
+          <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("customOverlays.myOverlays")}</p>
+          {customs.map((o) => (
+            <button
+              key={o.id}
+              onClick={() => setSelected(o.id)}
+              className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm ${selected === o.id ? "bg-zinc-700 font-semibold" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}
+            >
+              <StatusDot status={o.status} />
+              <span className="truncate">{o.name}</span>
+            </button>
+          ))}
+          <Btn variant={selected === NEW_CUSTOM ? "primary" : "ghost"} onClick={() => setSelected(NEW_CUSTOM)}>
+            + {t("customOverlays.new")}
+          </Btn>
+        </div>
       </nav>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        {selected === NEW_CUSTOM && (
+          <NewCustomOverlay
+            onCreated={(o) => {
+              setCustoms((l) => (l.some((x) => x.id === o.id) ? l : [...l, o]));
+              setSelected(o.id);
+            }}
+          />
+        )}
+        {custom && (
+          <CustomOverlayPanel
+            key={custom.id}
+            overlay={custom}
+            serverError={info?.customError ?? null}
+            config={config}
+            onChange={change}
+            onConfig={setConfig}
+            onDeleted={() => {
+              setCustoms((l) => l.filter((x) => x.id !== custom.id));
+              setSelected("alerts");
+            }}
+          />
+        )}
+        {custom && <ErrorText error={error} />}
         {def && (
           <>
             <Card

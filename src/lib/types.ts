@@ -52,6 +52,11 @@ export interface AppInfo {
   serverError: string | null;
   httpsPort: number | null;
   httpsError: string | null;
+  /** Servidor de los overlays personalizados (puerto del HTTP + 2) y su HTTPS (+ 3). */
+  customPort: number | null;
+  customError: string | null;
+  customHttpsPort: number | null;
+  customHttpsError: string | null;
   overlays: OverlayInfo[];
   mediaBase: string;
   /** Base de las imágenes de la lista oficial de regalos (`null` si faltan los recursos). */
@@ -308,7 +313,7 @@ export type FieldGroup = "style" | "behavior";
 
 interface FieldBase {
   key: string;
-  /** Clave de i18n. */
+  /** Clave de i18n (en los overlays personalizados, el texto ya traducido). */
   label: string;
   group: FieldGroup;
 }
@@ -331,6 +336,53 @@ export interface OverlayDef {
 }
 
 export type OverlayConfig = Record<string, string | number | boolean>;
+
+// ---- Overlays personalizados (espejo de src-tauri/src/custom_overlays/service.rs y commands_custom.rs) ----
+
+export type CustomOverlayStatus = "ok" | "error" | "missing";
+
+export interface CustomOverlay {
+  id: string;
+  name: string;
+  version: string | null;
+  author: string | null;
+  description: string | null;
+  source: "imported" | "linked";
+  /** Carpeta vinculada (solo en los vinculados). */
+  path: string | null;
+  status: CustomOverlayStatus;
+  error: string | null;
+  size: { width: number; height: number } | null;
+  token: string;
+  /** Tipos de evento que recibe (`null` = todos). */
+  events: string[] | null;
+  channels: string[];
+  settings: number;
+  hasState: boolean;
+  createdMs: number;
+  /** `null` si su servidor no arrancó. */
+  url: string | null;
+  httpsUrl: string | null;
+}
+
+export interface CustomOverlayInspect {
+  name: string;
+  version: string | null;
+  author: string | null;
+  description: string | null;
+  kind: "html" | "package";
+  files: number;
+  bytes: number;
+  events: string[] | null;
+  channels: string[];
+  settings: number;
+}
+
+export interface OverlayTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+}
 
 // ---- Metas ----
 

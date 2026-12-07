@@ -6,6 +6,9 @@ import { describeError, isAppError } from "./errors";
 import type {
   AppInfo,
   Counters,
+  CustomOverlay,
+  CustomOverlayInspect,
+  OverlayTemplate,
   DonorEntry,
   FiredReport,
   FontFamily,
@@ -109,6 +112,22 @@ export const api = {
 
   // Overlays
   listOverlays: () => invoke<OverlayDef[]>("list_overlays"),
+  // Overlays personalizados
+  listCustomOverlays: () => invoke<CustomOverlay[]>("list_custom_overlays"),
+  customOverlaySchema: (id: string, lang: string) => invoke<OverlayDef>("custom_overlay_schema", { id, lang }),
+  inspectCustomOverlay: (path: string) => invoke<CustomOverlayInspect>("inspect_custom_overlay", { path }),
+  importCustomOverlay: (path: string) => invoke<CustomOverlay>("import_custom_overlay", { path }),
+  linkCustomOverlay: (path: string) => invoke<CustomOverlay>("link_custom_overlay", { path }),
+  relinkCustomOverlay: (id: string, path: string) => invoke<CustomOverlay>("relink_custom_overlay", { id, path }),
+  deleteCustomOverlay: (id: string) => invoke<void>("delete_custom_overlay", { id }),
+  reloadCustomOverlay: (id: string) => invoke<CustomOverlay>("reload_custom_overlay", { id }),
+  resetCustomOverlayState: (id: string) => invoke<void>("reset_custom_overlay_state", { id }),
+  regenerateCustomOverlayUrl: (id: string) => invoke<CustomOverlay>("regenerate_custom_overlay_url", { id }),
+  exportCustomOverlay: (id: string, path: string) => invoke<CustomOverlayInspect>("export_custom_overlay", { id, path }),
+  openCustomOverlayFolder: (id: string) => invoke<void>("open_custom_overlay_folder", { id }),
+  listOverlayTemplates: () => invoke<OverlayTemplate[]>("list_overlay_templates"),
+  createCustomOverlayFromTemplate: (template: string, folder: string | null) =>
+    invoke<CustomOverlay>("create_custom_overlay_from_template", { template, folder }),
   getOverlayConfig: (id: string) => invoke<OverlayConfig>("get_overlay_config", { id }),
   setOverlayConfig: (id: string, patch: Partial<OverlayConfig>) => invoke<OverlayConfig>("set_overlay_config", { id, patch }),
   exportOverlayTheme: (id: string, path: string, name: string) => invoke<void>("export_overlay_theme", { id, path, name }),
@@ -149,7 +168,7 @@ export const onRuleFired = (cb: (r: FiredReport) => void): Promise<UnlistenFn> =
   listen<FiredReport>("rule-fired", (e) => cb(e.payload));
 
 /** Temas de `ui-changed` (espejo de `Topic` en src-tauri/src/ui_sync.rs). */
-export type UiTopic = "goals" | "timers" | "poll" | "wheel" | "jar" | "spotify" | "queue";
+export type UiTopic = "goals" | "timers" | "poll" | "wheel" | "jar" | "spotify" | "queue" | "customOverlays";
 
 /** Avisa cuando cambia alguno de `topics` (el backend agrupa los cambios cada 250 ms). */
 export const onUiChanged = (topics: readonly UiTopic[], cb: () => void): Promise<UnlistenFn> =>
@@ -159,6 +178,12 @@ export const onUiChanged = (topics: readonly UiTopic[], cb: () => void): Promise
 
 export const onInstallProgress =(cb: (p: InstallProgress) => void): Promise<UnlistenFn> =>
   listen<InstallProgress>("tts-install-progress", (e) => cb(e.payload));
+
+/** Abre el selector de carpetas del sistema; devuelve la ruta elegida o `null` si se cancela. */
+export async function pickFolder(title?: string): Promise<string | null> {
+  const picked = await open({ multiple: false, directory: true, title });
+  return typeof picked === "string" ? picked : null;
+}
 
 /** Abre el selector de archivos del sistema; devuelve la ruta elegida o `null` si se cancela. */
 export async function pickFile(name: string, extensions: string[]): Promise<string | null> {
