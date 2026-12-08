@@ -52,4 +52,11 @@ describe("changelog-notes", () => {
     expect(notesFor("# Changelog\n\n## [Sin publicar]\n\n## [0.1.0]\n", "0.2.0")).toBe("");
     expect(notesFor("", "0.2.0")).toBe("");
   });
+
+  it("una versión de prueba usa las notas de su versión base", () => {
+    const log = "## [Sin publicar]\n\n## [0.7.0] - 2026-12-07\n\n### Añadido\n- Overlays\n\n## [0.6.1]\n- Viejo\n";
+    expect(notesFor(log, "0.7.0-1")).toBe("### Añadido\n- Overlays");
+    expect(notesFor(log + "## [0.7.0-2]\n- Solo de la prueba\n", "0.7.0-2")).toBe("- Solo de la prueba");
+    expect(notesFor("## [Sin publicar]\n- Pendiente\n", "0.8.0-1")).toBe("- Pendiente");
+  });
 });

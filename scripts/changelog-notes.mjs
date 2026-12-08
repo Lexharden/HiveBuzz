@@ -2,6 +2,7 @@
 // (Ajustes → Actualizaciones muestra el cuerpo del release en texto plano, y latest.json lo copia como «notes»).
 //
 //   bun scripts/changelog-notes.mjs 0.3.0      imprime las notas de [0.3.0] (si no existe, las de [Sin publicar])
+//   bun scripts/changelog-notes.mjs 0.3.0-1    versión de prueba: las de [0.3.0-1] o, si no hay, las de [0.3.0]
 //
 // Con la sección vacía o inexistente termina con código 1 y no imprime nada: el flujo decide qué hacer.
 
@@ -46,9 +47,14 @@ export function tidy(body) {
     .trim();
 }
 
-/** Notas de `version`; si su sección no existe o está vacía, las de «Sin publicar». Vacío si no hay nada. */
+/**
+ * Notas de `version`; si su sección no existe o está vacía, las de la versión base en una de prueba (`0.7.0-1` usa
+ * las de `[0.7.0]`) y, si tampoco, las de «Sin publicar». Vacío si no hay nada.
+ */
 export function notesFor(changelog, version) {
-  for (const title of [version, "Sin publicar"]) {
+  const base = version.replace(/-.*$/, "");
+  const titles = base === version ? [version, "Sin publicar"] : [version, base, "Sin publicar"];
+  for (const title of titles) {
     const body = section(changelog, title);
     const text = body === null ? "" : tidy(body);
     if (text) return text;
