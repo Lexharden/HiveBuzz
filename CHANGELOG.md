@@ -18,6 +18,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Puerto del servidor**: HiveBuzz usa el puerto elegido y los tres siguientes (HTTPS, overlays personalizados y su HTTPS); la ayuda lo explica y el máximo pasa a 65532 para que siempre quepan los cuatro.
 - **La copia de seguridad incluye los overlays personalizados importados** (archivos, ajustes y estado). Los vinculados a una carpeta son de cada equipo y no viajan; al importar una copia, los personalizados se suman a los que ya tienes en lugar de borrarlos.
 
+### Seguridad
+- Actualizado `serde_json` a 1.0.157 por RUSTSEC-2026-0649 y RUSTSEC-2026-0650 (leer JSON no confiable podía desbordar la pila; importa más ahora que los overlays y las copias traen JSON de terceros), y `ws` del sidecar a 8.23.0 por GHSA-37g9-w4hg-h9qr (agotamiento de memoria con respuestas pong).
+
 ## [0.6.1] - 2026-11-25
 
 ### Añadido
