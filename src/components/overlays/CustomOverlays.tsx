@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, pickFile, pickFolder } from "../../lib/api";
+import { aiPrompt } from "../../lib/aiPrompt";
 import type { CustomOverlay, CustomOverlayInspect, OverlayConfig, OverlayDef, OverlayTemplate } from "../../lib/types";
 import { Btn, Card, ErrorText, toast } from "../ui";
 import { Preview } from "./Preview";
@@ -141,6 +142,8 @@ export function NewCustomOverlay({ onCreated }: { onCreated: (o: CustomOverlay) 
         )}
       </Card>
 
+      <AiGuide />
+
       <Card title={t("customOverlays.linkTitle")} hint={t("customOverlays.linkHint")}>
         <Btn
           onClick={() =>
@@ -155,6 +158,55 @@ export function NewCustomOverlay({ onCreated }: { onCreated: (o: CustomOverlay) 
       </Card>
       <ErrorText error={error} />
     </div>
+  );
+}
+
+/** Guía corta para crear un overlay propio pidiéndoselo a una IA, con las instrucciones listas para copiar. */
+function AiGuide() {
+  const { t, i18n } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const steps = ["step1", "step2", "step3", "step4"] as const;
+  const tips = ["tip1", "tip2", "tip3", "tip4"] as const;
+
+  async function copy() {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(aiPrompt(i18n.language));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError(t("overlays.copyFailed"));
+    }
+  }
+
+  return (
+    <Card
+      title={t("customOverlays.ai.title")}
+      hint={t("customOverlays.ai.hint")}
+      actions={<Btn variant="primary" onClick={() => void copy()}>{copied ? t("customOverlays.ai.copied") : t("customOverlays.ai.copy")}</Btn>}
+    >
+      <ol className="ml-5 list-decimal space-y-1 text-sm text-zinc-300">
+        {steps.map((k) => (
+          <li key={k}>{t(`customOverlays.ai.${k}`)}</li>
+        ))}
+      </ol>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-amber-300">{t("customOverlays.ai.tipsTitle")}</summary>
+        <ul className="mt-2 ml-5 list-disc space-y-1 text-zinc-400">
+          {tips.map((k) => (
+            <li key={k}>{t(`customOverlays.ai.${k}`)}</li>
+          ))}
+        </ul>
+        <p className="mt-2 text-zinc-400">{t("customOverlays.ai.ideasTitle")}</p>
+        <ul className="ml-5 list-disc space-y-1 text-zinc-500 italic">
+          {(["idea1", "idea2", "idea3"] as const).map((k) => (
+            <li key={k}>{t(`customOverlays.ai.${k}`)}</li>
+          ))}
+        </ul>
+      </details>
+      <ErrorText error={error} />
+    </Card>
   );
 }
 

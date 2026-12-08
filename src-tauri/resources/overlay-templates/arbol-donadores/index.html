@@ -4,130 +4,562 @@
 <meta charset="utf-8" />
 <title>Árbol de donadores</title>
 <style>
-  :root { --tree: #1f7a3d; --light: #ffd54a; }
-  html, body { margin: 0; background: transparent; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; overflow: hidden; }
-  #stage { position: relative; width: 600px; height: 820px; }
-  h1 { position: absolute; top: 0; left: 0; right: 0; margin: 0; text-align: center; font-size: 30px;
-       text-shadow: 0 2px 6px #000; opacity: .25; transition: opacity 1s; }
-  .lit h1 { opacity: 1; }
-  svg { position: absolute; inset: 60px 0 0 0; width: 600px; height: 760px; }
-  .layer { fill: var(--tree); stroke: rgba(0,0,0,.25); stroke-width: 3; transition: filter 1s; }
-  .lit .layer { filter: brightness(1.15) drop-shadow(0 0 18px var(--light)); }
-  .star { fill: #777; transition: fill 1s, filter 1s; }
-  .lit .star { fill: var(--light); filter: drop-shadow(0 0 16px var(--light)); animation: twinkle 1.4s ease-in-out infinite alternate; }
-  .bulb { fill: #444; transition: fill .6s; }
-  .lit .bulb { fill: var(--light); animation: blink 1.2s ease-in-out infinite alternate; }
-  .lit .bulb:nth-child(3n) { animation-delay: .4s; }
-  .lit .bulb:nth-child(3n+1) { animation-delay: .8s; }
-  .ball { position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
-          display: flex; align-items: center; justify-content: center; overflow: hidden;
-          border: 3px solid rgba(255,255,255,.85); box-shadow: inset -6px -8px 14px rgba(0,0,0,.35), 0 3px 8px rgba(0,0,0,.4);
-          font-weight: 800; font-size: 20px; animation: drop .9s cubic-bezier(.3,1.6,.5,1); }
-  .ball img { width: 100%; height: 100%; object-fit: cover; }
-  .lit .ball { box-shadow: inset -6px -8px 14px rgba(0,0,0,.25), 0 0 16px var(--light); }
-  .name { position: absolute; margin-top: 28px; transform: translateX(-50%); font-size: 12px; font-weight: 700;
-          white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px #000; }
-  @keyframes drop { from { transform: translateY(-140px) scale(.4); opacity: 0; } }
-  @keyframes blink { to { filter: brightness(1.8); } }
-  @keyframes twinkle { to { transform: scale(1.08); } }
+  /*
+   * Árbol de donadores — plantilla de ejemplo del SDK de overlays de HiveBuzz.
+   * Capas (de atrás hacia delante): rayos de la estrella, árbol (SVG), esferas, cajas, cabecera, destellos y nieve.
+   * Todo se dibuja con CSS y SVG: sin imágenes ni fuentes externas (los overlays no pueden usar internet).
+   */
+  :root { --k: 1; --font: Georgia, "Times New Roman", serif; --text: #fff; --ribbon: #b3202c; --ribbon-d: #7a1019; --glow: #ffcf6e; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  #stage { position: relative; width: 700px; height: 920px; transform: scale(var(--k)); transform-origin: top left; }
+  #stage > * { position: absolute; }
+
+  /* ---- Cabecera: cinta con el título, progreso y avisos ---- */
+  #header { top: 12px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; z-index: 5; }
+  .ribbon { position: relative; padding: 9px 46px 11px; font: 700 30px/1.1 var(--font); color: var(--text); white-space: nowrap;
+            max-width: 560px; overflow: hidden; text-overflow: ellipsis; letter-spacing: .5px;
+            background: linear-gradient(180deg, var(--ribbon-l), var(--ribbon) 55%, var(--ribbon-d));
+            border-radius: 6px; box-shadow: 0 6px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35);
+            text-shadow: 0 2px 4px rgba(0,0,0,.45); }
+  .ribbon::before, .ribbon::after { content: ""; position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #fff6c9, #d9a521 60%, #8a6410); transform: translateY(-50%); }
+  .ribbon::before { left: 16px; } .ribbon::after { right: 16px; }
+  .ribbon:empty { display: none; }
+  #meter { position: relative; margin-top: 10px; width: 320px; height: 20px; border-radius: 10px; overflow: hidden;
+           background: rgba(10,14,20,.6); box-shadow: inset 0 1px 3px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.18); transition: opacity .4s; }
+  #meter-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 10px; transition: width .9s cubic-bezier(.2,.8,.2,1);
+                background: linear-gradient(90deg, var(--glow), #fff3c4); box-shadow: 0 0 12px var(--glow); }
+  #meter-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 12px/1 "Segoe UI", sans-serif;
+                 color: #fff; text-shadow: 0 1px 2px #000, 0 0 4px #000; white-space: nowrap; }
+  #meter-label::before { content: ""; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%;
+                         background: radial-gradient(circle at 35% 35%, #fff, #e33 55%, #7a0c18); box-shadow: 0 0 3px rgba(0,0,0,.6); }
+  #meter.hidden { display: none; }
+  #toast { position: absolute; top: 64px; padding: 6px 16px; border-radius: 16px; font: 700 15px/1.2 "Segoe UI", sans-serif; white-space: nowrap;
+           max-width: 520px; overflow: hidden; text-overflow: ellipsis; color: #2b1d07;
+           background: linear-gradient(180deg, #fff6d6, #f2cf6b); box-shadow: 0 4px 14px rgba(0,0,0,.4);
+           opacity: 0; transform: translateY(-8px) scale(.95); transition: opacity .35s, transform .35s; }
+  #toast.show { opacity: 1; transform: none; }
+  #header.toasting #meter { opacity: 0; }
+
+  /* ---- Árbol ---- */
+  #tree { top: 0; left: 0; width: 700px; height: 920px; overflow: visible; }
+  .halo { opacity: 0; transition: opacity 1.2s; }
+  .lit .halo { opacity: 1; }
+  .bulb { opacity: .3; transition: opacity .8s; }
+  .lit .bulb { opacity: 1; filter: url(#glow); animation: twinkle 1.6s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+  #star { opacity: .7; transition: opacity 1s; }
+  .lit #star { opacity: 1; filter: url(#glow); }
+  #rays { top: 0; left: 200px; width: 300px; height: 300px; border-radius: 50%; opacity: 0; transition: opacity 1.2s;
+          background: repeating-conic-gradient(from 0deg, var(--glow-a) 0deg 5deg, transparent 5deg 30deg);
+          -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 68%); mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+          animation: spin 14s linear infinite; }
+  .lit #rays { opacity: 1; }
+
+  /* ---- Esferas ---- */
+  #ornaments { inset: 0; }
+  .ornament { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+              transform-origin: 50% -12px; animation: sway 3.6s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+  .ornament.drop { animation: drop .95s cubic-bezier(.3,1.45,.5,1), sway 3.6s ease-in-out .95s infinite alternate; }
+  .cap { position: absolute; z-index: 2; left: 50%; top: -6px; width: 32%; height: 9px; transform: translateX(-50%); border-radius: 2px;
+         background: linear-gradient(90deg, #7d5e12, #f6dc8a 45%, #b48a2a 70%, #7d5e12); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .cap::before { content: ""; position: absolute; left: 50%; top: -7px; width: 7px; height: 7px; margin-left: -5px; border: 2px solid #d8b75a; border-radius: 50%; }
+  .ball { position: relative; box-sizing: border-box; width: 100%; height: 100%; border-radius: 50%; overflow: hidden;
+          display: flex; align-items: center; justify-content: center; box-shadow: 0 5px 12px rgba(0,0,0,.45); transition: box-shadow 1s; }
+  .ball.avatar { padding: 3px; }
+  .ball.glass { border: 2px solid rgba(255,255,255,.6); }
+  .ball img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  .ball.glass img { opacity: .82; }
+  .ball::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+                 background: radial-gradient(circle at 30% 24%, rgba(255,255,255,.85) 0, rgba(255,255,255,.18) 16%, transparent 32%),
+                             radial-gradient(circle at 70% 82%, transparent 48%, rgba(0,0,0,.28) 100%); }
+  .initial { font: 800 calc(var(--s) * .42)/1 var(--font); color: rgba(255,255,255,.95); text-shadow: 0 2px 3px rgba(0,0,0,.45); }
+  .lit .ball { box-shadow: 0 0 16px var(--glow), 0 5px 12px rgba(0,0,0,.4); }
+  .name { position: absolute; top: 100%; left: 50%; margin-top: 3px; transform: translateX(-50%); padding: 1px 7px; border-radius: 8px;
+          font: 600 11px/1.4 "Segoe UI", sans-serif; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis;
+          background: rgba(0,0,0,.6); color: #fff; }
+
+  /* ---- Cajas de regalo ---- */
+  #boxes { inset: 0; pointer-events: none; }
+  .gift-box { position: absolute; bottom: 16px; filter: drop-shadow(0 8px 8px rgba(0,0,0,.45)); }
+  .gift-box.pop { animation: pop .7s cubic-bezier(.3,1.6,.5,1); }
+  .box-body { position: absolute; left: 0; right: 0; bottom: 0; top: 20%; border-radius: 3px 3px 5px 5px;
+              background: linear-gradient(90deg, var(--box-d), var(--box) 30%, var(--box-l) 48%, var(--box) 70%, var(--box-d)); }
+  .box-lid { position: absolute; left: -6%; right: -6%; top: 4%; height: 20%; border-radius: 4px; z-index: 1;
+             background: linear-gradient(180deg, var(--box-l), var(--box) 60%, var(--box-d)); box-shadow: 0 3px 4px rgba(0,0,0,.3); }
+  .ribbon-v { position: absolute; z-index: 2; top: 4%; bottom: 0; left: 50%; width: 15%; transform: translateX(-50%);
+              background: linear-gradient(90deg, var(--rib-d), var(--rib) 35%, var(--rib-l) 50%, var(--rib) 65%, var(--rib-d)); }
+  .bow { position: absolute; z-index: 3; left: 50%; top: 4%; width: 54%; height: 26%; transform: translate(-50%, -78%); }
+  .bow span { position: absolute; top: 0; width: 50%; height: 100%; box-sizing: border-box; border: 5px solid var(--rib);
+              border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
+  .bow span:first-child { left: 2%; transform: rotate(-18deg); border-color: var(--rib) var(--rib-d) var(--rib-d) var(--rib); }
+  .bow span:last-child { right: 2%; transform: rotate(18deg); border-color: var(--rib) var(--rib) var(--rib-d) var(--rib-d); }
+  .bow::after { content: ""; position: absolute; left: 50%; bottom: -10%; width: 22%; height: 46%; transform: translateX(-50%); border-radius: 30%;
+                background: radial-gradient(circle at 40% 35%, var(--rib-l), var(--rib) 60%, var(--rib-d)); }
+  .tag { position: absolute; z-index: 4; left: 50%; top: 52%; transform: translate(-50%, -50%) rotate(-4deg); box-sizing: border-box; max-width: 96%;
+         padding: .25em .6em .3em .9em; border-radius: 3px 6px 6px 3px; background: linear-gradient(180deg, #fffdf6, #f1e6cc);
+         color: #3a2610; box-shadow: 0 2px 4px rgba(0,0,0,.35); text-align: center; white-space: nowrap; }
+  .tag::before { content: ""; position: absolute; left: .3em; top: 50%; width: .32em; height: .32em; margin-top: -.16em; border-radius: 50%; background: #b9a57c; }
+  .box-name { display: block; overflow: hidden; text-overflow: ellipsis; font: 700 1em/1.2 var(--font); }
+  .box-coins { display: block; font: 600 .78em/1.2 "Segoe UI", sans-serif; color: #8a6410; }
+  .box-coins::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .3em; vertical-align: -.08em; border-radius: 50%;
+                       background: radial-gradient(circle at 35% 35%, #fff2b0, #e0a91c 60%, #94680a); }
+  .gift-box.top .tag { box-shadow: 0 0 0 2px #e6c25a, 0 2px 6px rgba(0,0,0,.4); }
+
+  /* ---- Efectos ---- */
+  #fx, #snow { inset: 0; pointer-events: none; overflow: hidden; }
+  .spark { position: absolute; left: 350px; top: 150px; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--c);
+           box-shadow: 0 0 10px var(--c); animation: burst 1.6s cubic-bezier(.15,.7,.3,1) forwards; }
+  .flake { position: absolute; top: -12px; border-radius: 50%; background: #fff; opacity: var(--o); filter: blur(.4px);
+           animation: fall var(--t) linear infinite; animation-delay: var(--d); }
+
+  @keyframes sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+  @keyframes drop { from { transform: translateY(-180px) scale(.4); opacity: 0; } 60% { opacity: 1; } }
+  @keyframes pop { from { transform: translateY(40px) scale(.6); opacity: 0; } }
+  @keyframes twinkle { to { opacity: .45; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes burst { 0% { transform: translate(0,0) scale(1); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
+  @keyframes fall { to { transform: translate(var(--x), 940px); } }
 </style>
 </head>
 <body>
 <div id="stage">
-  <h1 id="title"></h1>
-  <svg viewBox="0 0 600 760" aria-hidden="true">
-    <rect x="270" y="650" width="60" height="80" fill="#6b3f1f" />
-    <polygon class="layer" points="300,90 470,330 130,330" />
-    <polygon class="layer" points="300,200 520,500 80,500" />
-    <polygon class="layer" points="300,330 570,680 30,680" />
-    <polygon class="star" points="300,20 316,62 360,62 324,88 338,130 300,104 262,130 276,88 240,62 284,62" />
-    <g id="bulbs"></g>
-  </svg>
-  <div id="balls"></div>
+  <div id="rays"></div>
+  <svg id="tree" viewBox="0 0 700 920" width="700" height="920" aria-hidden="true"></svg>
+  <div id="ornaments"></div>
+  <div id="boxes"></div>
+  <div id="header">
+    <div class="ribbon" id="title"></div>
+    <div id="meter"><div id="meter-fill"></div><div id="meter-label"></div></div>
+    <div id="toast"></div>
+  </div>
+  <div id="fx"></div>
+  <div id="snow"></div>
 </div>
 <script src="/sdk/v1/hivebuzz.js"></script>
 <script>
-  // Árbol de donadores: ejemplo completo del SDK.
-  // - Cada donador (con al menos «minCoins» en un regalo) aparece como una esfera con su avatar.
-  // - Las esferas se guardan con HB.state: sobreviven a recargas de OBS y a reiniciar HiveBuzz.
-  // - El árbol se enciende al llegar a «lightAt» esferas o al completar la meta «goalId» (canal «goals»).
-  var cfg = { minCoins: 1, maxBalls: 28, lightAt: 10, goalId: "", showNames: true };
-  var balls = [];        // [{ id, name, avatar, coins }]
-  var goalReached = false;
-  var stage = document.getElementById("stage");
-  var layer = document.getElementById("balls");
+(function () {
+  "use strict";
+  // ============================================================================================================
+  // Árbol de donadores (SDK v1). Cada donador cuelga una esfera; los que más donan dejan una caja de regalo con
+  // su nombre. El árbol se enciende al llegar a «lightAt» esferas o al completar la meta «goalId» (canal goals).
+  // Los donadores se guardan con HB.state, así que sobreviven a recargas de OBS y a reiniciar HiveBuzz.
+  // ============================================================================================================
 
-  // Huecos para las esferas, de arriba abajo, dentro de la silueta del árbol (coordenadas del escenario).
+  var NS = "http://www.w3.org/2000/svg";
+  var CX = 350;                 // centro horizontal del escenario (700 px)
+  var STAR = [CX, 150];         // centro de la estrella
+  var MAX_DONORS = 150;         // donadores que se recuerdan (el estado no puede pasar de 64 KB)
+
+  // Valores por defecto (los mismos que el manifiesto): el árbol se dibuja aunque aún no haya llegado la configuración.
+  var cfg = {
+    minCoins: 1, maxBalls: 30, lightAt: 10, goalId: "", sizeByCoins: true, showNames: false, boxes: 5, showCoins: true,
+    showProgress: true, announce: true, announceText: "{name} decoró el árbol", litText: "¡Árbol encendido! Gracias a todos",
+    title: "¡Decora el árbol!", titleFont: "elegant", textColor: "#ffffff", ribbonColor: "#b3202c", scale: 100,
+    treeStyle: "classic", treeColor: "#1e7a46", starStyle: "classic", starColor: "#ffd54a", ballStyle: "avatar",
+    ballPalette: "classic", lightsMode: "warm", lightColor: "#ffd54a", garland: true, garlandColor: "#e9c46a",
+    boxPalette: "classic", snow: 30
+  };
+
+  // Pisos del árbol: punta, base y media anchura de la base.
+  var TIERS = [{ top: 160, bottom: 370, hw: 150 }, { top: 268, bottom: 540, hw: 232 }, { top: 405, bottom: 722, hw: 305 }];
+
+  var FONTS = {
+    elegant: 'Georgia, "Times New Roman", serif',
+    modern: '"Segoe UI", system-ui, sans-serif',
+    playful: '"Comic Sans MS", "Segoe Print", cursive',
+    bold: 'Impact, "Arial Black", sans-serif'
+  };
+  var BALL_PALETTES = {
+    classic: ["#c8102e", "#e0a91c", "#9e0b22", "#f2c14e", "#d6363f"],
+    ice: ["#8ec5ff", "#d9ecff", "#9fb3c8", "#4fb3e8", "#c7d3df"],
+    rainbow: ["#e53935", "#fb8c00", "#fdd835", "#43a047", "#1e88e5", "#8e24aa"],
+    pastel: ["#f6a6c1", "#a8e0ea", "#f7e08a", "#b9de9a", "#c9b6ec"]
+  };
+  var BOX_PALETTES = {
+    classic: [["#c62828", "#ffd54f"], ["#2e7d32", "#f5f5f5"], ["#1565c0", "#ffd54f"], ["#f2b81f", "#c62828"], ["#6a1b9a", "#ffd54f"]],
+    elegant: [["#1c1c22", "#d4af37"], ["#f4f1ea", "#b8963e"], ["#7b1e2b", "#d4af37"], ["#0f3d2e", "#d4af37"]],
+    pastel: [["#f8bbd0", "#ffffff"], ["#b2ebf2", "#f48fb1"], ["#fff59d", "#90caf9"], ["#c5e1a5", "#ce93d8"], ["#d1c4e9", "#fff59d"]]
+  };
+  var MULTI = ["#ff4d4d", "#ffd54a", "#4dd2ff", "#7dff6a", "#ff7ae0"];
+  // Donadores de muestra: solo en la vista previa de HiveBuzz mientras el árbol está vacío (no se guardan).
+  var DEMO = ["Ana", "Luis", "Sofía", "Mateo", "Valentina", "Diego", "Camila", "Leo", "Lucía", "Hugo", "Martina", "Iker"]
+    .map(function (n, i) { return { id: "demo-" + i, name: n, avatar: "", coins: [5000, 1200, 800, 450, 300, 150, 99, 60, 30, 10, 5, 1][i] }; });
+
+  var balls = [];          // [{ id, name, avatar, coins }] en orden de llegada
+  var goalReached = false;
+  var goalView = null;     // la meta elegida, para la barra de progreso
+  var lastLit = null;      // para lanzar los destellos solo al encenderse (no al cargar)
+  var boxIds = [];         // quién tenía caja, para animar solo a los nuevos
+
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $("stage"), svg = $("tree"), ornamentsLayer = $("ornaments"), boxesLayer = $("boxes");
+
+  // ---- Colores ---------------------------------------------------------------------------------------------
+  function rgb(hex) { var n = parseInt(String(hex).slice(1), 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  /** Aclara (p > 0) u oscurece (p < 0) un color #rrggbb un p %. */
+  function shade(hex, p) {
+    var t = p < 0 ? 0 : 255, f = Math.abs(p) / 100;
+    return "rgb(" + rgb(hex).map(function (v) { return Math.round(v + (t - v) * f); }).join(",") + ")";
+  }
+  function rgba(hex, a) { return "rgba(" + rgb(hex).join(",") + "," + a + ")"; }
+  function hash(s) { var h = 0; s = String(s); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+  function hslHex(h, s, l) {
+    s /= 100; l /= 100;
+    var f = function (n) { var k = (n + h / 30) % 12, c = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, "0"); };
+    return "#" + f(0) + f(8) + f(4);
+  }
+  function lightColor(i) {
+    if (cfg.lightsMode === "multi") return MULTI[i % MULTI.length];
+    if (cfg.lightsMode === "custom") return cfg.lightColor;
+    return "#ffcf6e";
+  }
+  /** Color del resplandor (halo, rayos, barra): con luces multicolor, un blanco cálido. */
+  function glowColor() { return cfg.lightsMode === "multi" ? "#fff1c9" : lightColor(0); }
+  function ballColor(b) {
+    var pal = BALL_PALETTES[cfg.ballPalette];
+    return pal ? pal[hash(b.id) % pal.length] : hslHex(hash(b.id) % 360, 70, 50);
+  }
+
+  // ---- Geometría --------------------------------------------------------------------------------------------
+  function quad(p0, c, p1, t) {
+    var u = 1 - t;
+    return [u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]];
+  }
+  /** Punto del borde de un piso (lado -1 izquierdo, 1 derecho) a la fracción f de su altura. Los lados son algo cóncavos. */
+  function edge(t, side, f) {
+    var h = t.bottom - t.top;
+    return quad([CX, t.top], [CX + side * t.hw * 0.4, t.top + h * 0.62], [CX + side * t.hw, t.bottom], f);
+  }
+  function halfWidthAt(y) {
+    var w = 0;
+    TIERS.forEach(function (t) { if (y >= t.top && y <= t.bottom) w = Math.max(w, t.hw * (y - t.top) / (t.bottom - t.top)); });
+    return w;
+  }
+  /**
+   * Huecos para las esferas: una rejilla hexagonal dentro de la silueta (no se tocan ni con las más grandes) en orden
+   * «del punto más lejano»: cada esfera nueva va al hueco más alejado de las que ya hay, así el árbol se llena parejo.
+   */
+  var SLOT_GAP = 66, ROW_GAP = 49;
   var SLOTS = (function () {
-    var out = [], rows = [[1, 175], [2, 255], [3, 335], [3, 405], [4, 470], [4, 545], [5, 610], [5, 680], [6, 735], [7, 795]];
-    rows.forEach(function (r, i) {
-      var n = r[0], y = r[1] - 40;
-      var half = 60 + (y - 120) * 0.43;                 // la silueta se ensancha hacia abajo
-      for (var k = 0; k < n; k++) {
-        var x = n === 1 ? 300 : 300 - half + (2 * half) * (k / (n - 1));
-        out.push([Math.round(x + (i % 2 ? 12 : -12)), y]);
+    var all = [];
+    for (var y = 228, row = 0; y <= 712; y += ROW_GAP, row++) {
+      var avail = halfWidthAt(y) - 32, off = row % 2 ? SLOT_GAP / 2 : 0;
+      for (var x = -Math.floor((avail + off) / SLOT_GAP) * SLOT_GAP - off; x <= avail; x += SLOT_GAP) {
+        if (Math.abs(x) <= avail) all.push([Math.round(CX + x), y]);
       }
-    });
+    }
+    var out = [], d2 = function (a, b) { return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]); };
+    var first = all.reduce(function (best, p) { return d2(p, [CX, 430]) < d2(best, [CX, 430]) ? p : best; }, all[0]);
+    out.push(first);
+    all.splice(all.indexOf(first), 1);
+    while (all.length) {
+      var bi = 0, bd = -1;
+      for (var i = 0; i < all.length; i++) {
+        var md = Infinity;
+        for (var j = 0; j < out.length; j++) md = Math.min(md, d2(all[i], out[j]));
+        if (md > bd + 1e-6) { bd = md; bi = i; }
+      }
+      out.push(all.splice(bi, 1)[0]);
+    }
     return out;
   })();
 
-  // Luces repartidas por las tres capas.
-  (function bulbs() {
-    var g = document.getElementById("bulbs");
-    [[300, 330, 170, 6], [300, 500, 220, 8], [300, 680, 270, 10]].forEach(function (b) {
-      for (var i = 0; i < b[3]; i++) {
-        var c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        var t = i / (b[3] - 1);
-        c.setAttribute("cx", String(b[0] - b[2] + 2 * b[2] * t));
-        c.setAttribute("cy", String(b[1] - 14 - Math.sin(t * Math.PI) * 26));
-        c.setAttribute("r", "7");
-        c.setAttribute("class", "bulb");
-        g.appendChild(c);
+  // ---- SVG ----------------------------------------------------------------------------------------------------
+  function node(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function gradient(defs, id, stops, radial) {
+    var g = node(radial ? "radialGradient" : "linearGradient", radial ? { id: id } : { id: id, x1: 0, x2: 1, y1: 0, y2: 0 }, defs);
+    stops.forEach(function (s) { node("stop", { offset: s[0], "stop-color": s[1], "stop-opacity": s[2] === undefined ? 1 : s[2] }, g); });
+  }
+  function tierPath(t, scallops) {
+    var h = t.bottom - t.top, d = "M" + CX + " " + t.top;
+    d += " Q" + (CX + t.hw * 0.4) + " " + (t.top + h * 0.62) + " " + (CX + t.hw) + " " + t.bottom;
+    d += scallopPath(t, scallops);
+    d += " Q" + (CX - t.hw * 0.4) + " " + (t.top + h * 0.62) + " " + CX + " " + t.top + " Z";
+    return d;
+  }
+  /** Borde inferior de un piso, de derecha a izquierda: ondulado o recto. */
+  function scallopPath(t, scallops) {
+    if (!scallops) return " L" + (CX - t.hw) + " " + t.bottom;
+    var n = Math.max(4, Math.round(t.hw / 26)), w = 2 * t.hw / n, d = "";
+    for (var j = 0; j < n; j++) {
+      var x0 = CX + t.hw - j * w;
+      d += " Q" + (x0 - w / 2) + " " + (t.bottom + 18) + " " + (x0 - w) + " " + t.bottom;
+    }
+    return d;
+  }
+  function starShape(g, style) {
+    var pts = [], i, a, r;
+    if (style === "snowflake") {
+      var d = "";
+      for (i = 0; i < 6; i++) {
+        a = i * Math.PI / 3 - Math.PI / 2;
+        var p = function (len, off) { return (Math.cos(a + off) * len).toFixed(1) + " " + (Math.sin(a + off) * len).toFixed(1); };
+        d += "M0 0 L" + p(50, 0) + " M" + p(30, 0) + " L" + p(44, 0.42) + " M" + p(30, 0) + " L" + p(44, -0.42);
+      }
+      node("path", { d: d, fill: "none", stroke: "url(#starGrad)", "stroke-width": 7, "stroke-linecap": "round" }, g);
+      node("circle", { r: 9, fill: "url(#starGrad)" }, g);
+      return;
+    }
+    if (style === "heart") {
+      node("path", { d: "M0 40 C-10 31 -52 8 -48 -17 C-44 -42 -12 -44 0 -20 C12 -44 44 -42 48 -17 C52 8 10 31 0 40Z", fill: "url(#starGrad)", stroke: shade(cfg.starColor, -35), "stroke-width": 2 }, g);
+      return;
+    }
+    var radii = style === "sparkle" ? [56, 13, 32, 13] : [50, 20];
+    var count = style === "sparkle" ? 16 : 10;
+    for (i = 0; i < count; i++) {
+      a = -Math.PI / 2 + i * 2 * Math.PI / count;
+      r = radii[i % radii.length];
+      pts.push((Math.cos(a) * r).toFixed(1) + "," + (Math.sin(a) * r).toFixed(1));
+    }
+    node("polygon", { points: pts.join(" "), fill: "url(#starGrad)", stroke: shade(cfg.starColor, -35), "stroke-width": 2, "stroke-linejoin": "round" }, g);
+    // Brillo central: le da volumen.
+    node("circle", { cx: -8, cy: -10, r: 9, fill: "#fff", opacity: 0.35 }, g);
+  }
+
+  function buildTree() {
+    svg.textContent = "";
+    var c = cfg.treeColor, minimal = cfg.treeStyle === "minimal", snowy = cfg.treeStyle === "snowy";
+    var defs = node("defs", {}, svg);
+    gradient(defs, "foliage", [[0, shade(c, -45)], [0.42, shade(c, 6)], [0.55, shade(c, 14)], [1, shade(c, -45)]]);
+    gradient(defs, "trunk", [[0, "#3b2213"], [0.5, "#7d4b26"], [1, "#3b2213"]]);
+    gradient(defs, "starGrad", [[0, shade(cfg.starColor, 65)], [0.55, cfg.starColor], [1, shade(cfg.starColor, -30)]], true);
+    gradient(defs, "haloGrad", [[0, glowColor(), 0.38], [0.6, glowColor(), 0.1], [1, glowColor(), 0]], true);
+    gradient(defs, "ground", [[0, "#000", 0.45], [1, "#000", 0]], true);
+    var pattern = node("pattern", { id: "needles", width: 16, height: 11, patternUnits: "userSpaceOnUse" }, defs);
+    node("path", { d: "M0 11 L8 0 M8 11 L16 0", stroke: shade(c, -60), "stroke-width": 1.2, opacity: 0.2 }, pattern);
+    var glow = node("filter", { id: "glow", x: "-100%", y: "-100%", width: "300%", height: "300%" }, defs);
+    node("feGaussianBlur", { stdDeviation: 4, result: "b" }, glow);
+    var merge = node("feMerge", {}, glow);
+    node("feMergeNode", { in: "b" }, merge);
+    node("feMergeNode", { in: "SourceGraphic" }, merge);
+
+    node("ellipse", { class: "halo", cx: CX, cy: 450, rx: 345, ry: 390, fill: "url(#haloGrad)" }, svg);
+    node("ellipse", { cx: CX, cy: 802, rx: 270, ry: 26, fill: "url(#ground)" }, svg);
+    node("rect", { x: CX - 32, y: 700, width: 64, height: 100, rx: 6, fill: "url(#trunk)" }, svg);
+
+    // Los pisos de abajo arriba: el de arriba tapa al de abajo.
+    for (var i = TIERS.length - 1; i >= 0; i--) {
+      var t = TIERS[i], d = tierPath(t, !minimal);
+      node("path", { d: d, fill: minimal ? c : "url(#foliage)", stroke: shade(c, -55), "stroke-width": minimal ? 0 : 2, "stroke-linejoin": "round" }, svg);
+      if (!minimal) node("path", { d: d, fill: "url(#needles)" }, svg);
+      if (snowy) {
+        node("path", { d: "M" + (CX + t.hw) + " " + t.bottom + scallopPath(t, true), fill: "none", stroke: "#f4f9ff", "stroke-width": 9, "stroke-linecap": "round", opacity: 0.95 }, svg);
+        var tip = edge(t, 1, 0.16), tipL = edge(t, -1, 0.16);
+        node("path", { d: "M" + CX + " " + (t.top - 2) + " L" + tip[0] + " " + tip[1] + " Q" + CX + " " + (tip[1] + 12) + " " + tipL[0] + " " + tipL[1] + " Z", fill: "#f4f9ff" }, svg);
+      }
+    }
+
+    // Guirnaldas con luces: una caída por piso, alternando el lado alto.
+    var bulbIndex = 0;
+    TIERS.forEach(function (t, i) {
+      var a = edge(t, -1, i % 2 ? 0.74 : 0.46), b = edge(t, 1, i % 2 ? 0.46 : 0.74);
+      var ctrl = [CX, Math.max(a[1], b[1]) + 42];
+      var d = "M" + a[0] + " " + a[1] + " Q" + ctrl[0] + " " + ctrl[1] + " " + b[0] + " " + b[1];
+      if (cfg.garland) {
+        node("path", { d: d, fill: "none", stroke: shade(cfg.garlandColor, -25), "stroke-width": 8, "stroke-linecap": "round" }, svg);
+        node("path", { d: d, fill: "none", stroke: cfg.garlandColor, "stroke-width": 5, "stroke-linecap": "round" }, svg);
+        node("path", { d: d, fill: "none", stroke: shade(cfg.garlandColor, 60), "stroke-width": 3, "stroke-dasharray": "1 6", "stroke-linecap": "round" }, svg);
+      } else {
+        node("path", { d: d, fill: "none", stroke: "#1b1b1b", "stroke-width": 1.5, opacity: 0.7 }, svg);
+      }
+      var n = 6 + i * 3;
+      for (var k = 0; k < n; k++) {
+        var p = quad(a, ctrl, b, (k + 0.5) / n), col = lightColor(bulbIndex);
+        var bulb = node("circle", { class: "bulb", cx: p[0].toFixed(1), cy: (p[1] + 5).toFixed(1), r: 6, fill: col }, svg);
+        bulb.style.setProperty("--d", ((bulbIndex * 0.37) % 1.6).toFixed(2) + "s");
+        bulbIndex++;
       }
     });
-  })();
 
-  function addBallElement(b, animate) {
-    var i = balls.indexOf(b);
-    var slot = SLOTS[i % SLOTS.length];
-    var el = HB.el("div", "ball");
-    el.style.left = slot[0] + "px";
-    el.style.top = slot[1] + "px";
-    el.style.background = HB.userColor(b.id);
-    if (!animate) el.style.animation = "none";
-    var img = HB.img(b.avatar);
-    if (img) el.appendChild(img); else el.textContent = (b.name || "?").charAt(0).toUpperCase();
-    layer.appendChild(el);
-    if (cfg.showNames) {
-      var name = HB.el("div", "name", b.name);
-      name.style.left = slot[0] + "px";
-      name.style.top = slot[1] + "px";
-      layer.appendChild(name);
+    if (cfg.starStyle !== "none") {
+      var g = node("g", { id: "star", "data-style": cfg.starStyle, transform: "translate(" + STAR[0] + " " + STAR[1] + ")" }, svg);
+      starShape(g, cfg.starStyle);
     }
   }
 
-  function renderAll() {
-    layer.textContent = "";
-    balls.slice(0, cfg.maxBalls).forEach(function (b) { addBallElement(b, false); });
-    updateLights();
+  // ---- Esferas ------------------------------------------------------------------------------------------------
+  function shown() { return balls.length === 0 && HB.preview ? DEMO : balls; }
+  function capacity() { return Math.min(cfg.maxBalls, SLOTS.length); }
+  function sizeFor(b) {
+    if (!cfg.sizeByCoins) return 48;
+    return b.coins >= 1000 ? 56 : b.coins >= 100 ? 50 : 44;
+  }
+  function initialOf(name) { return (String(name || "?").trim().charAt(0) || "?").toUpperCase(); }
+
+  function ornament(b, i, animate) {
+    var slot = SLOTS[i], s = sizeFor(b), c = ballColor(b);
+    var o = HB.el("div", "ornament" + (animate ? " drop" : ""));
+    o.style.left = slot[0] + "px";
+    o.style.top = slot[1] + "px";
+    o.style.setProperty("--s", s + "px");
+    o.style.setProperty("--d", (-(hash(b.id) % 36) / 10) + "s");
+    o.appendChild(HB.el("div", "cap"));
+    var ball = HB.el("div", "ball " + cfg.ballStyle);
+    if (cfg.ballStyle === "glass") {
+      ball.style.background = "radial-gradient(circle at 40% 35%, " + rgba(c, 0.18) + ", " + rgba(c, 0.6) + ")";
+    } else {
+      ball.style.background = "radial-gradient(circle at 38% 34%, " + shade(c, 30) + " 0, " + c + " 45%, " + shade(c, -50) + " 100%)";
+    }
+    var initial = HB.el("span", "initial", initialOf(b.name));
+    var img = cfg.ballStyle === "glossy" ? null : HB.img(b.avatar);
+    if (img) {
+      img.addEventListener("error", function () { ball.appendChild(initial); });
+      ball.appendChild(img);
+    } else {
+      ball.appendChild(initial);
+    }
+    o.appendChild(ball);
+    if (cfg.showNames) o.appendChild(HB.el("div", "name", b.name));
+    return o;
+  }
+
+  function renderOrnaments() {
+    ornamentsLayer.textContent = "";
+    shown().slice(0, capacity()).forEach(function (b, i) { ornamentsLayer.appendChild(ornament(b, i, false)); });
+  }
+
+  // ---- Cajas de regalo -------------------------------------------------------------------------------------
+  function renderBoxes() {
+    boxesLayer.textContent = "";
+    var top = shown().slice().sort(function (a, b) { return b.coins - a.coins; }).slice(0, cfg.boxes);
+    if (top.length === 0) { boxIds = []; return; }
+    // La más grande en el centro y las demás alternando a los lados.
+    var order = [];
+    top.forEach(function (_, r) { if (r === 0) order.push(r); else if (r % 2) order.unshift(r); else order.push(r); });
+    var widthOf = function (r) { return 128 - r * 11; };
+    var gap = 12, total = order.reduce(function (s, r) { return s + widthOf(r); }, 0) + gap * (order.length - 1);
+    var k = Math.min(1, 680 / total), x = (700 - total * k) / 2;
+    order.forEach(function (r) {
+      var b = top[r], w = widthOf(r) * k, h = w * 0.8;
+      var pal = BOX_PALETTES[cfg.boxPalette];
+      var pair = pal ? pal[r % pal.length] : [hslHex(hash(b.id) % 360, 62, 45), "#fff4d6"];
+      var box = HB.el("div", "gift-box" + (r === 0 ? " top" : "") + (boxIds.indexOf(b.id) < 0 ? " pop" : ""));
+      box.dataset.rank = String(r + 1);
+      box.style.left = x.toFixed(1) + "px";
+      box.style.width = w.toFixed(1) + "px";
+      box.style.height = h.toFixed(1) + "px";
+      box.style.setProperty("--box", pair[0]);
+      box.style.setProperty("--box-d", shade(pair[0], -38));
+      box.style.setProperty("--box-l", shade(pair[0], 22));
+      box.style.setProperty("--rib", pair[1]);
+      box.style.setProperty("--rib-d", shade(pair[1], -30));
+      box.style.setProperty("--rib-l", shade(pair[1], 45));
+      box.appendChild(HB.el("div", "box-body"));
+      box.appendChild(HB.el("div", "box-lid"));
+      box.appendChild(HB.el("div", "ribbon-v"));
+      var bow = HB.el("div", "bow");
+      bow.appendChild(HB.el("span"));
+      bow.appendChild(HB.el("span"));
+      box.appendChild(bow);
+      var tag = HB.el("div", "tag");
+      tag.style.fontSize = (Math.max(10, 15 - r) * k).toFixed(1) + "px";
+      tag.appendChild(HB.el("span", "box-name", b.name));
+      if (cfg.showCoins) tag.appendChild(HB.el("span", "box-coins", HB.fmt(b.coins)));
+      box.appendChild(tag);
+      boxesLayer.appendChild(box);
+      x += w + gap * k;
+    });
+    boxIds = top.map(function (b) { return b.id; });
+  }
+
+  // ---- Cabecera, luces y efectos ----------------------------------------------------------------------------
+  function isLit() {
+    var n = Math.min(shown().length, capacity());
+    return (cfg.lightAt > 0 && n >= cfg.lightAt) || goalReached;
   }
 
   function updateLights() {
-    var byCount = cfg.lightAt > 0 && balls.length >= cfg.lightAt;
-    stage.classList.toggle("lit", byCount || goalReached);
+    var lit = isLit(), n = Math.min(shown().length, capacity());
+    stage.classList.toggle("lit", lit);
+    if (lastLit === false && lit) burst();
+    lastLit = lit;
+
+    var meter = $("meter"), label = "", pct = 0;
+    if (lit) { label = cfg.litText; pct = 100; }
+    else if (cfg.goalId && goalView) { label = goalView.name + " · " + HB.fmt(goalView.current) + " / " + HB.fmt(goalView.target); pct = goalView.current / Math.max(1, goalView.target) * 100; }
+    else if (cfg.lightAt > 0) { label = n + " / " + cfg.lightAt; pct = n / cfg.lightAt * 100; }
+    meter.classList.toggle("hidden", !cfg.showProgress || (!label && !lit));
+    $("meter-label").textContent = label;
+    $("meter-fill").style.width = HB.clamp(pct, 0, 100) + "%";
   }
 
+  function burst() {
+    var fx = $("fx");
+    for (var i = 0; i < 36; i++) {
+      var a = Math.PI * 2 * i / 36 + Math.random() * 0.2, d = 110 + Math.random() * 170;
+      var s = HB.el("div", "spark");
+      s.style.setProperty("--dx", (Math.cos(a) * d).toFixed(0) + "px");
+      s.style.setProperty("--dy", (Math.sin(a) * d * 0.8 + 60).toFixed(0) + "px");
+      s.style.setProperty("--c", i % 2 ? cfg.starColor : lightColor(i));
+      fx.appendChild(s);
+      setTimeout(s.remove.bind(s), 1700);
+    }
+  }
+
+  var toastTimer = null;
+  function announce(name) {
+    if (!cfg.announce) return;
+    var toast = $("toast"), header = $("header");
+    toast.textContent = String(cfg.announceText || "{name}").split("{name}").join(name);
+    toast.classList.add("show");
+    header.classList.add("toasting");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove("show"); header.classList.remove("toasting"); }, 3800);
+  }
+
+  function buildSnow() {
+    var layer = $("snow");
+    layer.textContent = "";
+    for (var i = 0; i < cfg.snow; i++) {
+      var f = HB.el("div", "flake"), size = 2 + Math.random() * 4;
+      f.style.left = (Math.random() * 100).toFixed(1) + "%";
+      f.style.width = f.style.height = size.toFixed(1) + "px";
+      f.style.setProperty("--o", (0.45 + Math.random() * 0.5).toFixed(2));
+      f.style.setProperty("--t", (7 + Math.random() * 9).toFixed(1) + "s");
+      f.style.setProperty("--d", (-Math.random() * 16).toFixed(1) + "s");
+      f.style.setProperty("--x", ((Math.random() - 0.5) * 120).toFixed(0) + "px");
+      layer.appendChild(f);
+    }
+  }
+
+  function applyStyle() {
+    var r = document.documentElement.style, glow = glowColor();
+    r.setProperty("--k", String(cfg.scale / 100));
+    r.setProperty("--font", FONTS[cfg.titleFont] || FONTS.elegant);
+    r.setProperty("--text", cfg.textColor);
+    r.setProperty("--ribbon", cfg.ribbonColor);
+    r.setProperty("--ribbon-d", shade(cfg.ribbonColor, -40));
+    r.setProperty("--ribbon-l", shade(cfg.ribbonColor, 25));
+    r.setProperty("--glow", glow);
+    r.setProperty("--glow-a", rgba(glow, 0.35));
+    $("title").textContent = cfg.title;
+  }
+
+  function renderAll() {
+    renderOrnaments();
+    renderBoxes();
+    updateLights();
+  }
+
+  function save() { HB.state.set({ balls: balls }); }
+
+  // ---- Conexión con HiveBuzz ----------------------------------------------------------------------------------
   HB.start({
     onConfig: function (c) {
-      cfg = c;
-      var r = document.documentElement.style;
-      r.setProperty("--tree", c.treeColor);
-      r.setProperty("--light", c.lightColor);
-      document.getElementById("title").textContent = c.title;
+      for (var k in c) cfg[k] = c[k];
+      applyStyle();
+      buildTree();
+      buildSnow();
       renderAll();
     },
     onState: function (s) {
-      balls = (s && Array.isArray(s.balls)) ? s.balls : [];
+      balls = s && Array.isArray(s.balls) ? s.balls.filter(function (b) { return b && b.id; }) : [];
       renderAll();
     },
     onReset: function () {
@@ -136,28 +568,45 @@
     },
     onEvent: function (ev, replay) {
       // Lo del historial ya está en el estado guardado: solo cuentan los regalos nuevos.
-      if (replay || ev.type !== "gift" || !ev.gift) return;
-      var coins = ev.gift.coins * ev.gift.count;
-      var existing = balls.find(function (b) { return b.id === ev.user.uniqueId; });
-      if (existing) {
-        existing.coins += coins;
-        HB.state.set({ balls: balls });
+      if (replay || ev.type !== "gift" || !ev.gift || !ev.user) return;
+      var coins = Number(ev.gift.coins) || 0;   // total del regalo (precio × cantidad)
+      var id = ev.user.uniqueId || ev.user.id;
+      if (!id) return;
+      var known = balls.find(function (b) { return b.id === id; });
+      if (known) {
+        known.coins += coins;
+        if (ev.user.avatar) known.avatar = ev.user.avatar;
+        save();
+        renderAll();
         return;
       }
-      if (coins < cfg.minCoins || balls.length >= cfg.maxBalls) return;
-      var b = { id: ev.user.uniqueId, name: ev.user.nickname || ev.user.uniqueId, avatar: ev.user.avatar, coins: coins };
+      if (coins < cfg.minCoins || balls.length >= MAX_DONORS) return;
+      var b = { id: id, name: ev.user.nickname || ev.user.uniqueId || "?", avatar: ev.user.avatar || "", coins: coins };
       balls.push(b);
-      HB.state.set({ balls: balls });
-      addBallElement(b, true);
+      save();
+      var i = balls.length - 1;
+      if (i < capacity()) {
+        if (i === 0) ornamentsLayer.textContent = ""; // quita los de muestra de la vista previa
+        ornamentsLayer.appendChild(ornament(b, i, true));
+      }
+      renderBoxes();
       updateLights();
+      announce(b.name);
     },
     onOverlay: function (channel, d) {
-      if (channel !== "goals" || !cfg.goalId) return;
+      if (channel !== "goals") return;
       var g = ((d && d.goals) || []).find(function (x) { return x.id === cfg.goalId; });
-      goalReached = !!g && g.current >= g.target;
+      goalView = cfg.goalId && g ? g : null;
+      goalReached = !!goalView && goalView.current >= goalView.target;
       updateLights();
     }
   });
+
+  applyStyle();
+  buildTree();
+  buildSnow();
+  renderAll();
+})();
 </script>
 </body>
 </html>

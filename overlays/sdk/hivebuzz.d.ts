@@ -27,7 +27,7 @@ declare namespace HiveBuzz {
   interface Gift {
     id: number;
     name: string;
-    /** Monedas (TikTok) o bits (Twitch) por unidad. */
+    /** Monedas (TikTok) o bits (Twitch) en total: precio por unidad × `count`. */
     coins: number;
     /** Unidades en este evento. */
     count: number;
