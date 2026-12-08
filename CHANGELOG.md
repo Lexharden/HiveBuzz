@@ -4,10 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.7.0] - 2026-12-07
+
 ### Añadido
 - **Overlays personalizados** (*Overlays → Mis overlays*): importa un overlay hecho por otros (`.html` o paquete `.hbo`), créalo desde una plantilla (*Últimos eventos*, *Lista de donadores*, *Barra de meta* y el ejemplo *Árbol de donadores*: cada donador es una esfera y el árbol se enciende al llegar a la meta) o vincula una carpeta para crear el tuyo con HTML y JavaScript: se recarga solo al guardar. Cada uno tiene su URL, vista previa, ajustes propios (los declara su manifiesto y HiveBuzz dibuja el formulario), estado guardado que sobrevive a reinicios y *Exportar .hbo* para compartirlo. Funcionan solo en tu equipo, en un puerto aparte, sin acceso a internet ni a reglas o acciones: solo leen los eventos del LIVE. Guía para creadores en `docs/overlays-sdk.md`.
 - **Crea overlays con IA sin saber programar**: en *+ Nuevo overlay → Créalo con IA*, un botón copia las instrucciones completas del SDK para pegarlas en ChatGPT, Claude o Gemini; solo describes tu idea y guardas el `index.html` que te devuelve. Incluye pasos, consejos e ideas.
-- **Árbol de donadores** rediseñado: estrella (clásica, destello, copo de nieve o corazón), esferas con la foto del donador, brillantes o de cristal en 5 paletas (más grandes para quien más dona), **cajas de regalo bajo el árbol con el nombre y las monedas de los mejores donadores**, guirnalda, luces cálidas o multicolor, estilo nevado o minimalista, nieve, barra de progreso, aviso de cada donador nuevo, destellos al encenderse y escala. En la vista previa muestra donadores de ejemplo.
+- **Árbol de donadores** (plantilla de ejemplo): estrella (clásica, destello, copo de nieve o corazón), esferas con la foto del donador, brillantes o de cristal en 5 paletas (más grandes para quien más dona), **cajas de regalo bajo el árbol con el nombre y las monedas de los mejores donadores**, guirnalda, luces cálidas o multicolor, estilo nevado o minimalista, nieve, barra de progreso, aviso de cada donador nuevo, destellos al encenderse y escala. En la vista previa muestra donadores de ejemplo.
 - Licencia **MIT** (`LICENSE`).
 - El flujo de release puede **firmar los instaladores de Windows con SignPath** (opcional, gratis para open source; ver README). Los archivos del auto-update se regeneran tras la firma.
 
