@@ -57,6 +57,12 @@ HB.state.set({ ... });    // se guarda en HiveBuzz (máx. 64 KB)
 - El overlay **solo lee** datos del directo y guarda su propio estado: no puede disparar reglas ni acciones.
 - Pon siempre el texto de los usuarios con `textContent` (o `HB.el`), nunca con `innerHTML`.
 
+## ¿Sin saber programar? Pídeselo a una IA
+
+En HiveBuzz, *Mis overlays → + Nuevo overlay → Créalo con IA → Copiar instrucciones para la IA*: pégalas en ChatGPT,
+Claude o Gemini, describe tu idea y guarda la respuesta como `index.html` **en esta carpeta**. Como está vinculada, el
+overlay se actualiza solo. Pide los cambios de uno en uno y, si algo falla, pásale a la IA el error que muestra HiveBuzz.
+
 ## Compartir
 
 En HiveBuzz, *Overlays → Mis overlays → Exportar* crea un `.hbo` que cualquiera puede importar.

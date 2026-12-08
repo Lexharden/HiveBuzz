@@ -581,6 +581,25 @@
     "removeScreenConfirm": "Alert screen {{n}} will be removed and its style lost. Rules that use it will show their alerts on screen 1. Continue?"
   },
   "customOverlays": {
+    "ai": {
+      "title": "Build it with AI (no coding needed)",
+      "hint": "Copy the instructions, paste them into ChatGPT, Claude or Gemini and describe your idea: you will get an index.html ready to import.",
+      "copy": "Copy instructions for the AI",
+      "copied": "Copied! Paste them into your AI",
+      "step1": "Press “Copy instructions for the AI” and paste them into a new chat with your AI.",
+      "step2": "Replace the “MY IDEA” block with what you want: what is shown, what happens on each gift, follow or like, colors, size and what you want to be able to adjust.",
+      "step3": "Save the answer as index.html (in Notepad: “Save as”, type “All files”, UTF-8 encoding).",
+      "step4": "Import it above with “Choose file…” and test it with the Simulator. If something fails, copy the error HiveBuzz shows and ask the AI to fix it.",
+      "tipsTitle": "Tips for good results",
+      "tip1": "Be specific: “when someone sends a Rose, a petal falls with their name; at 100 coins, a petal shower” works better than “something nice with gifts”.",
+      "tip2": "To fine-tune it, use “Link folder” with the folder of the index.html: every time you save the AI's new version, the overlay reloads by itself.",
+      "tip3": "If the AI uses internet libraries (CDN, Google Fonts, GSAP…), remind it that the overlay has no internet access and everything must be in the file.",
+      "tip4": "Ask for changes one at a time (“make the baubles bigger”, “add a setting for the text color”) and keep the previous version just in case.",
+      "ideasTitle": "Ideas to get started:",
+      "idea1": "An aquarium: each gift releases a fish with the donor's name; big gifts are whales.",
+      "idea2": "An energy bar that fills with likes and bursts into confetti when it reaches the goal.",
+      "idea3": "A sports-style scoreboard with the stream's follows and shares, animated on every point."
+    },
     "myOverlays": "My overlays",
     "new": "New overlay",
     "newTitle": "New custom overlay",

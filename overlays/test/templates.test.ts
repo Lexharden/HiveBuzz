@@ -51,43 +51,97 @@ describe("plantillas de overlays personalizados", () => {
   });
 
   describe("árbol de donadores", () => {
+    const lit = (p: Page) => p.doc.getElementById("stage")?.classList.contains("lit");
+
     it("cada donador nuevo es una esfera, se guarda en el estado y el árbol se enciende", () => {
       vi.useFakeTimers();
       const p = loadTemplate("arbol-donadores");
       p.send(defaults("arbol-donadores", { lightAt: 2 }));
       p.send(stateMsg(null));
+      // `coins` ya es el total del regalo (precio × cantidad).
       p.send(eventMsg(gift("Rosa", 1, 1, "", { uniqueId: "ana", nickname: "Ana" })));
-      p.send(eventMsg(gift("Rosa", 1, 5, "", { uniqueId: "ana", nickname: "Ana" })));
+      p.send(eventMsg(gift("Rosa", 5, 5, "", { uniqueId: "ana", nickname: "Ana" })));
       expect(p.doc.querySelectorAll(".ball")).toHaveLength(1);
-      expect(p.doc.getElementById("stage")?.classList.contains("lit")).toBe(false);
+      expect(lit(p)).toBe(false);
+      expect(p.doc.getElementById("meter-label")?.textContent).toBe("1 / 2");
       p.send(eventMsg(gift("León", 29999, 1, "", { uniqueId: "luis", nickname: "Luis" })));
       expect(p.doc.querySelectorAll(".ball")).toHaveLength(2);
-      expect(p.doc.getElementById("stage")?.classList.contains("lit")).toBe(true);
+      expect(lit(p)).toBe(true);
+      expect(p.doc.querySelectorAll(".spark").length).toBeGreaterThan(0);
+      expect(p.doc.getElementById("meter-label")?.textContent).toBe("¡Árbol encendido! Gracias a todos");
+      expect(p.doc.getElementById("toast")?.textContent).toBe("Luis decoró el árbol");
 
       vi.advanceTimersByTime(1000);
       const saved = sent(p).filter((m) => m.type === "state").at(-1)?.data as { balls: { id: string; coins: number }[] };
       expect(saved.balls.map((b) => [b.id, b.coins])).toEqual([["ana", 6], ["luis", 29999]]);
     });
 
+    it("los que más donan dejan una caja con su nombre (la más grande, en el centro)", () => {
+      const p = loadTemplate("arbol-donadores");
+      p.send(defaults("arbol-donadores", { boxes: 2 }));
+      p.send(stateMsg({ balls: [
+        { id: "a", name: "Ana", avatar: "", coins: 50 },
+        { id: "b", name: "<img src=x onerror=alert(1)>", avatar: "", coins: 900 },
+        { id: "c", name: "Eva", avatar: "", coins: 10 },
+      ] }));
+      const boxes = p.doc.querySelectorAll(".gift-box");
+      expect(boxes).toHaveLength(2);
+      const first = p.doc.querySelector('.gift-box[data-rank="1"]');
+      expect(first?.querySelector(".box-name")?.textContent).toBe("<img src=x onerror=alert(1)>");
+      expect(first?.querySelector(".box-coins")?.textContent).toBe(new Intl.NumberFormat("es").format(900));
+      expect(p.doc.querySelector(".gift-box img")).toBeNull();
+      expect(p.doc.querySelector('.gift-box[data-rank="2"] .box-name')?.textContent).toBe("Ana");
+      p.send(defaults("arbol-donadores", { boxes: 0 }));
+      expect(p.doc.querySelectorAll(".gift-box")).toHaveLength(0);
+    });
+
     it("al recargar recupera las esferas guardadas y no repite las del historial", () => {
       const p = loadTemplate("arbol-donadores");
-      p.send(defaults("arbol-donadores"));
+      p.send(defaults("arbol-donadores", { showNames: true }));
       p.send(stateMsg({ balls: [{ id: "ana", name: "Ana", avatar: "", coins: 5 }] }));
       p.send(historyMsg([gift("Rosa", 1, 1, "", { uniqueId: "eva", nickname: "Eva" })]));
-      const balls = p.doc.querySelectorAll(".ball");
-      expect(balls).toHaveLength(1);
-      expect(p.doc.querySelector(".name")?.textContent).toBe("Ana");
+      expect(p.doc.querySelectorAll(".ball")).toHaveLength(1);
+      expect(p.doc.querySelector(".ornament .name")?.textContent).toBe("Ana");
+      expect(p.doc.querySelector(".gift-box .box-name")?.textContent).toBe("Ana");
+    });
+
+    it("la estrella, las esferas y el árbol cambian de estilo con los ajustes", () => {
+      const p = loadTemplate("arbol-donadores");
+      p.send(defaults("arbol-donadores", { starStyle: "snowflake", ballStyle: "glossy", treeStyle: "snowy" }));
+      p.send(stateMsg({ balls: [{ id: "ana", name: "ana", avatar: "https://p16-sign.tiktokcdn.com/a.jpg", coins: 5 }] }));
+      expect(p.doc.getElementById("star")?.getAttribute("data-style")).toBe("snowflake");
+      expect(p.doc.querySelector(".ball.glossy .initial")?.textContent).toBe("A");
+      expect(p.doc.querySelector(".ball img")).toBeNull();
+      p.send(defaults("arbol-donadores", { starStyle: "none", ballStyle: "avatar", snow: 10, scale: 150 }));
+      expect(p.doc.getElementById("star")).toBeNull();
+      expect(p.doc.querySelector(".ball.avatar img")?.getAttribute("src")).toBe("https://p16-sign.tiktokcdn.com/a.jpg");
+      expect(p.doc.querySelectorAll(".flake")).toHaveLength(10);
+      expect(p.doc.documentElement.style.getPropertyValue("--k")).toBe("1.5");
     });
 
     it("se enciende al completar la meta elegida y se vacía al reiniciar el estado", () => {
       const p = loadTemplate("arbol-donadores");
       p.send(defaults("arbol-donadores", { lightAt: 0, goalId: "navidad" }));
       p.send(stateMsg({ balls: [{ id: "ana", name: "Ana", avatar: "", coins: 5 }] }));
-      const stage = p.doc.getElementById("stage");
-      p.send(overlayMsg("goals", { goals: [{ id: "navidad", name: "Navidad", kind: "coins", current: 100, target: 100, percent: 100, reachedCount: 1 }] }));
-      expect(stage?.classList.contains("lit")).toBe(true);
+      const goal = (current: number) => ({ goals: [{ id: "navidad", name: "Navidad", kind: "coins", current, target: 100, percent: current, reachedCount: 0 }] });
+      p.send(overlayMsg("goals", goal(40)));
+      expect(lit(p)).toBe(false);
+      expect(p.doc.getElementById("meter-label")?.textContent).toBe("Navidad · 40 / 100");
+      p.send(overlayMsg("goals", goal(100)));
+      expect(lit(p)).toBe(true);
       p.send({ type: "reset" });
       expect(p.doc.querySelectorAll(".ball")).toHaveLength(0);
+      expect(p.doc.querySelectorAll(".gift-box")).toHaveLength(0);
+    });
+
+    it("en la vista previa muestra donadores de ejemplo mientras está vacío", () => {
+      const p = loadTemplate("arbol-donadores", { query: "?preview=1" });
+      p.send(defaults("arbol-donadores"));
+      p.send(stateMsg(null));
+      expect(p.doc.querySelectorAll(".ball").length).toBeGreaterThan(5);
+      expect(sent(p).some((m) => m.type === "state")).toBe(false);
+      p.send(eventMsg(gift("Rosa", 1, 1, "", { uniqueId: "ana", nickname: "Ana" })));
+      expect(p.doc.querySelectorAll(".ball")).toHaveLength(1);
     });
   });
 });

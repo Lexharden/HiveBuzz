@@ -7,6 +7,49 @@ carpeta para desarrollarlo (se recarga solo al guardar). Todo se gestiona en *Ov
 > Las plantillas incluidas (`src-tauri/resources/overlay-templates/`) son el mejor punto de partida. *Árbol de donadores*
 > es un ejemplo completo: estado guardado, canal `goals`, ajustes de todos los tipos y animaciones.
 
+## Crear tu overlay en 5 pasos
+
+1. **Parte de algo**: *Mis overlays → + Nuevo overlay → Desde una plantilla → Editar en carpeta…* copia una plantilla a
+   una carpeta tuya (con `hivebuzz.d.ts` para el autocompletado y una guía). O crea una carpeta con un `index.html`.
+2. **Vincúlala** (si no lo hizo ya la plantilla): *Vincular carpeta…*. Desde ese momento HiveBuzz la vigila.
+3. **Edita** `index.html` y `manifest.json` con cualquier editor (VS Code, el Bloc de notas…). Al guardar, el overlay se
+   recarga solo en la vista previa y en OBS.
+4. **Prueba** con el *Simulador* (regalos, follows, likes) sin estar en directo. Si el punto se pone amarillo, debajo de la
+   vista previa sale el error del manifiesto.
+5. **Comparte**: *Exportar .hbo…* crea un paquete que cualquiera importa con *Importar archivo*.
+
+## Pedírselo a una IA (sin saber programar)
+
+En *Mis overlays → + Nuevo overlay → Créalo con IA* está el botón **Copiar instrucciones para la IA**: copia un texto con
+todas las reglas del SDK (formato, eventos, ajustes y lo que no se puede usar) listo para pegar en ChatGPT, Claude o
+Gemini. Solo tienes que rellenar el bloque **MI IDEA**.
+
+1. Pega las instrucciones en un chat nuevo y cambia *MI IDEA* por tu idea.
+2. Guarda la respuesta como `index.html` (Bloc de notas → *Guardar como* → tipo *Todos los archivos*, codificación UTF-8).
+3. Impórtalo (*Importar archivo*) o, mejor para ir afinándolo, déjalo en una carpeta y vincúlala: cada versión nueva que
+   guardes se ve al instante.
+4. Pide los cambios de uno en uno y, si algo falla, pega a la IA el error que muestra HiveBuzz.
+
+**Cómo describir la idea.** Cuanto más concreto, mejor. Di qué se ve, qué pasa con cada evento, el estilo, el tamaño y
+qué quieres poder ajustar:
+
+> Un acuario de 800×600 con fondo transparente. Cada regalo suelta un pez del color del donador con su nombre debajo;
+> si el regalo vale 100 monedas o más, es una ballena. Los peces nadan de lado a lado y desaparecen a los 60 s.
+> Ajustes: cantidad máxima de peces, velocidad, tamaño del nombre y color del agua. Guarda los peces con HB.state.
+
+Más ideas: una barra de energía que se llena con likes y explota en confeti en la meta; un marcador deportivo con follows
+y shares; una pizarra con los últimos 5 mensajes del chat que contengan «!saludo».
+
+**Problemas típicos y qué decirle a la IA**
+
+| Síntoma | Causa probable | Qué pedirle |
+|---|---|---|
+| La página sale en blanco | Usa una librería o fuente de internet (CDN, Google Fonts, GSAP) | «El overlay no tiene internet: quita las librerías externas y hazlo con CSS/JS dentro del archivo». |
+| Punto amarillo, «manifiesto no válido» | Un ajuste mal formado (p. ej. `default` fuera de `min`/`max`) | Pégale el error tal cual. |
+| Repite las animaciones al recargar OBS | No mira `replay` | «Ignora los eventos con `replay = true`». |
+| Pierde lo acumulado al recargar | No usa el estado | «Guarda los datos con `HB.state.set` y recupéralos en `onState`». |
+| Cuenta de más las monedas | Multiplica `coins × count` | «`gift.coins` ya es el total del regalo». |
+
 ## Estructura
 
 ```
@@ -68,7 +111,7 @@ Los tipos completos están en [`overlays/sdk/hivebuzz.d.ts`](../overlays/sdk/hiv
 
 `gift`, `chat`, `like`, `follow`, `share`, `subscribe`, `join`, `emote` y `liveEnd`. Cada evento trae `id`, `platform`
 (`tiktok`/`twitch`), `type`, `user` (`uniqueId`, `nickname`, `avatar`…), `ts` y, según el tipo, `gift`
-(`name`, `coins` por unidad, `count`, `image`…), `chat` (`text`, `emotes`) o `like` (`count`, `total`).
+(`name`, `coins` = total del regalo (precio × `count`), `count`, `image`…), `chat` (`text`, `emotes`) o `like` (`count`, `total`).
 
 ### Canales públicos
 

@@ -581,6 +581,25 @@
     "removeScreenConfirm": "Se quitará la pantalla {{n}} de alertas y se perderá su estilo. Las reglas que la usen pasarán a mostrar sus alertas en la pantalla 1. ¿Continuar?"
   },
   "customOverlays": {
+    "ai": {
+      "title": "Créalo con IA (sin saber programar)",
+      "hint": "Copia las instrucciones, pégalas en ChatGPT, Claude o Gemini y describe tu idea: te devolverá un index.html listo para importar.",
+      "copy": "Copiar instrucciones para la IA",
+      "copied": "¡Copiadas! Pégalas en tu IA",
+      "step1": "Pulsa «Copiar instrucciones para la IA» y pégalas en un chat nuevo de tu IA.",
+      "step2": "Cambia el bloque «MI IDEA» por lo que quieres: qué se ve, qué pasa con cada regalo, follow o like, colores, tamaño y qué quieres poder ajustar.",
+      "step3": "Guarda la respuesta como index.html (en el Bloc de notas: «Guardar como», tipo «Todos los archivos», codificación UTF-8).",
+      "step4": "Impórtalo arriba con «Elegir archivo…» y pruébalo con el Simulador. Si algo falla, copia el error que muestra HiveBuzz y pídele a la IA que lo corrija.",
+      "tipsTitle": "Consejos para que salga bien",
+      "tip1": "Sé concreto: «cuando alguien manda una Rosa, cae un pétalo con su nombre; con 100 monedas, lluvia de pétalos» funciona mejor que «algo bonito con regalos».",
+      "tip2": "Para afinarlo, usa «Vincular carpeta» con la carpeta del index.html: cada vez que guardes la nueva versión de la IA, el overlay se recarga solo.",
+      "tip3": "Si la IA usa librerías de internet (CDN, Google Fonts, GSAP…), recuérdale que el overlay no tiene internet y que lo haga todo en el archivo.",
+      "tip4": "Pide los cambios de uno en uno («haz las esferas más grandes», «añade un ajuste para el color del texto») y conserva la versión anterior por si acaso.",
+      "ideasTitle": "Ideas para empezar:",
+      "idea1": "Un acuario: cada regalo suelta un pez con el nombre del donador; los regalos grandes son ballenas.",
+      "idea2": "Una barra de energía que se llena con likes y explota en confeti al llegar a la meta.",
+      "idea3": "Un marcador estilo deportivo con los follows y shares del directo, con animación en cada punto."
+    },
     "myOverlays": "Mis overlays",
     "new": "Nuevo overlay",
     "newTitle": "Nuevo overlay personalizado",
