@@ -1,6 +1,6 @@
 [package]
 name = "hive-buzz"
-version = "0.7.0-1"
+version = "0.7.0"
 description = "HiveBuzz: alertas, TTS y automatización para TikTok LIVE"
 license = "MIT"
 repository = "https://github.com/Lexharden/HiveBuzz"

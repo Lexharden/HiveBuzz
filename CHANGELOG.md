@@ -4,7 +4,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
-## [0.7.0] - 2026-12-07
+## [0.7.0] - 2026-12-08
 
 ### Añadido
 - **Overlays personalizados** (*Overlays → Mis overlays*): importa un overlay hecho por otros (`.html` o paquete `.hbo`), créalo desde una plantilla (*Últimos eventos*, *Lista de donadores*, *Barra de meta* y el ejemplo *Árbol de donadores*: cada donador es una esfera y el árbol se enciende al llegar a la meta) o vincula una carpeta para crear el tuyo con HTML y JavaScript: se recarga solo al guardar. Cada uno tiene su URL, vista previa, ajustes propios (los declara su manifiesto y HiveBuzz dibuja el formulario), estado guardado que sobrevive a reinicios y *Exportar .hbo* para compartirlo. Funcionan solo en tu equipo, en un puerto aparte, sin acceso a internet ni a reglas o acciones: solo leen los eventos del LIVE. Guía para creadores en `docs/overlays-sdk.md`.
