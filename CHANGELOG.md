@@ -12,6 +12,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - El flujo de release puede **firmar los instaladores de Windows con SignPath** (opcional, gratis para open source; ver README). Los archivos del auto-update se regeneran tras la firma.
 
 ### Mejorado
+- **Las plantillas de overlays salen en inglés** si la app está en inglés (los textos que no hayas cambiado).
+- **Puerto del servidor**: HiveBuzz usa el puerto elegido y los tres siguientes (HTTPS, overlays personalizados y su HTTPS); la ayuda lo explica y el máximo pasa a 65532 para que siempre quepan los cuatro.
 - **La copia de seguridad incluye los overlays personalizados importados** (archivos, ajustes y estado). Los vinculados a una carpeta son de cada equipo y no viajan; al importar una copia, los personalizados se suman a los que ya tienes en lugar de borrarlos.
 
 ## [0.6.1] - 2026-11-25

@@ -19,14 +19,18 @@
 <script src="/sdk/v1/hivebuzz.js"></script>
 <script>
   // Plantilla mínima: cada evento se pinta como una fila. Todo el texto de los usuarios va con HB.el (textContent).
+  // Idioma: HiveBuzz añade ?lang=en a la URL si la app está en inglés. Un texto que sigue siendo el de fábrica (en
+  // español) se muestra traducido; si el usuario lo cambió, se respeta.
+  var EN = (HB.params.get("lang") || "es").slice(0, 2) === "en";
+  function tr(value, es, en) { return EN && value === es ? en : value; }
   var cfg = { maxItems: 5 };
   var list = document.getElementById("list");
 
   function describe(ev) {
-    if (ev.type === "gift") return "envió " + ev.gift.count + "× " + ev.gift.name;
-    if (ev.type === "follow") return "te sigue";
-    if (ev.type === "subscribe") return "se suscribió";
-    if (ev.type === "share") return "compartió el LIVE";
+    if (ev.type === "gift") return (EN ? "sent " : "envió ") + ev.gift.count + "× " + ev.gift.name;
+    if (ev.type === "follow") return EN ? "followed you" : "te sigue";
+    if (ev.type === "subscribe") return EN ? "subscribed" : "se suscribió";
+    if (ev.type === "share") return EN ? "shared the LIVE" : "compartió el LIVE";
     return ev.type;
   }
 

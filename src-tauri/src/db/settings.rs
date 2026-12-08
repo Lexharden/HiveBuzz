@@ -6,6 +6,8 @@ use crate::error::{AppError, Result};
 pub const KEY_SERVER_PORT: &str = "server_port";
 pub const KEY_LAST_USERNAME: &str = "last_username";
 pub const DEFAULT_SERVER_PORT: u16 = 17890;
+/// Último puerto válido: se usan él y los tres siguientes (HTTPS + 1, personalizados + 2 y su HTTPS + 3).
+pub const MAX_SERVER_PORT: u16 = u16::MAX - 3;
 
 impl Db {
     pub async fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -46,9 +48,11 @@ impl Db {
             .unwrap_or(DEFAULT_SERVER_PORT))
     }
 
+    /// HiveBuzz usa este puerto y los tres siguientes (HTTPS, overlays personalizados y su HTTPS), así que el
+    /// máximo es [`MAX_SERVER_PORT`].
     pub async fn set_server_port(&self, port: u16) -> Result<()> {
-        if port < 1024 {
-            return Err(AppError::coded("settings.badPort", "el puerto debe estar entre 1024 y 65535"));
+        if !(1024..=MAX_SERVER_PORT).contains(&port) {
+            return Err(AppError::coded("settings.badPort", format!("el puerto debe estar entre 1024 y {MAX_SERVER_PORT}")));
         }
         self.set_setting(KEY_SERVER_PORT, &port.to_string()).await
     }
@@ -76,6 +80,9 @@ mod tests {
         db.set_server_port(20000).await.expect("set");
         assert_eq!(db.server_port().await.expect("port"), 20000);
         assert!(db.set_server_port(80).await.is_err());
+        db.set_server_port(MAX_SERVER_PORT).await.expect("el último que deja sitio a los otros tres");
+        assert!(db.set_server_port(MAX_SERVER_PORT + 1).await.is_err());
+        assert!(db.set_server_port(u16::MAX).await.is_err());
         db.set_setting(KEY_SERVER_PORT, "basura").await.expect("set");
         assert_eq!(db.server_port().await.expect("port"), DEFAULT_SERVER_PORT);
     }

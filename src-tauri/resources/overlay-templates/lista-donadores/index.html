@@ -20,11 +20,15 @@
 <script src="/sdk/v1/hivebuzz.js"></script>
 <script>
   // El ranking lo calcula HiveBuzz y llega por el canal «leaderboard» (declarado en manifest.json).
+  // Idioma: HiveBuzz añade ?lang=en a la URL si la app está en inglés. Un texto que sigue siendo el de fábrica (en
+  // español) se muestra traducido; si el usuario lo cambió, se respeta.
+  var EN = (HB.params.get("lang") || "es").slice(0, 2) === "en";
+  function tr(value, es, en) { return EN && value === es ? en : value; }
   var cfg = { title: "Top donadores", scope: "session", size: 5 };
   var data = null;
 
   function render() {
-    document.getElementById("title").textContent = cfg.title;
+    document.getElementById("title").textContent = tr(cfg.title, "Top donadores", "Top donors");
     var rows = document.getElementById("rows");
     rows.textContent = "";
     var list = (data && data[cfg.scope]) || [];
