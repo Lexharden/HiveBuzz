@@ -93,7 +93,7 @@
     "save": "Save",
     "remove": "Remove",
     "port": "Local server port",
-    "portHint": "Only listens on 127.0.0.1. The change applies after restarting HiveBuzz.",
+    "portHint": "Only listens on 127.0.0.1. HiveBuzz uses this port and the next three: HTTPS (+1), custom overlays (+2) and their HTTPS (+3). The change applies after restarting HiveBuzz.",
     "serverError": "The local server could not start",
     "https": "HTTPS (TikTok LIVE Studio)",
     "httpsHint": "TikTok LIVE Studio doesn't accept http:// addresses. HiveBuzz also serves the overlays over HTTPS, with its own certificate and a domain name (hivebuzz.yafel.dev) that points to your own computer. Install the certificate once and use the URLs below.",
@@ -1815,7 +1815,7 @@
         "badChannel": "Invalid Twitch channel: 3 to 25 letters, numbers or «_»."
       },
       "settings": {
-        "badPort": "The port must be between 1024 and 65535."
+        "badPort": "The port must be between 1024 and 65532 (HiveBuzz also uses the next three)."
       },
       "tts": {
         "noVoices": "No TTS voices available: install Piper or use the Windows (SAPI) voices."

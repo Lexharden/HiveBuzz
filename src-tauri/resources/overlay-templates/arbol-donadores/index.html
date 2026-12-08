@@ -192,6 +192,10 @@
   var lastLit = null;      // para lanzar los destellos solo al encenderse (no al cargar)
   var boxIds = [];         // quién tenía caja, para animar solo a los nuevos
 
+  // Idioma: HiveBuzz añade ?lang=en a la URL si la app está en inglés. Un texto que sigue siendo el de fábrica (en
+  // español) se muestra traducido; si el usuario lo cambió, se respeta.
+  var EN = (HB.params.get("lang") || "es").slice(0, 2) === "en";
+  function tr(value, es, en) { return EN && value === es ? en : value; }
   var $ = function (id) { return document.getElementById(id); };
   var stage = $("stage"), svg = $("tree"), ornamentsLayer = $("ornaments"), boxesLayer = $("boxes");
 
@@ -481,7 +485,7 @@
     lastLit = lit;
 
     var meter = $("meter"), label = "", pct = 0;
-    if (lit) { label = cfg.litText; pct = 100; }
+    if (lit) { label = tr(cfg.litText, "¡Árbol encendido! Gracias a todos", "Tree lit! Thank you all"); pct = 100; }
     else if (cfg.goalId && goalView) { label = goalView.name + " · " + HB.fmt(goalView.current) + " / " + HB.fmt(goalView.target); pct = goalView.current / Math.max(1, goalView.target) * 100; }
     else if (cfg.lightAt > 0) { label = n + " / " + cfg.lightAt; pct = n / cfg.lightAt * 100; }
     meter.classList.toggle("hidden", !cfg.showProgress || (!label && !lit));
@@ -506,7 +510,8 @@
   function announce(name) {
     if (!cfg.announce) return;
     var toast = $("toast"), header = $("header");
-    toast.textContent = String(cfg.announceText || "{name}").split("{name}").join(name);
+    var text = tr(cfg.announceText, "{name} decoró el árbol", "{name} decorated the tree");
+    toast.textContent = String(text || "{name}").split("{name}").join(name);
     toast.classList.add("show");
     header.classList.add("toasting");
     clearTimeout(toastTimer);
@@ -538,7 +543,7 @@
     r.setProperty("--ribbon-l", shade(cfg.ribbonColor, 25));
     r.setProperty("--glow", glow);
     r.setProperty("--glow-a", rgba(glow, 0.35));
-    $("title").textContent = cfg.title;
+    $("title").textContent = tr(cfg.title, "¡Decora el árbol!", "Decorate the tree!");
   }
 
   function renderAll() {

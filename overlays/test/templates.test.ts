@@ -50,6 +50,27 @@ describe("plantillas de overlays personalizados", () => {
     expect(p.doc.getElementById("wrap")?.classList.contains("done")).toBe(true);
   });
 
+  it("en inglés traducen los textos de fábrica pero respetan los que cambió el usuario", () => {
+    const basic = loadTemplate("basico", { query: "?lang=en" });
+    basic.send(defaults("basico"));
+    basic.send(eventMsg(simple("follow", { nickname: "Eva" })));
+    expect(basic.doc.querySelector(".item")?.textContent).toContain("followed you");
+
+    const list = loadTemplate("lista-donadores", { query: "?lang=en" });
+    list.send(defaults("lista-donadores"));
+    expect(list.doc.getElementById("title")?.textContent).toBe("Top donors");
+    list.send(defaults("lista-donadores", { title: "Mis reyes" }));
+    expect(list.doc.getElementById("title")?.textContent).toBe("Mis reyes");
+
+    const tree = loadTemplate("arbol-donadores", { query: "?lang=en" });
+    tree.send(defaults("arbol-donadores", { lightAt: 1 }));
+    tree.send(stateMsg(null));
+    tree.send(eventMsg(gift("Rose", 1, 1, "", { uniqueId: "ana", nickname: "Ana" })));
+    expect(tree.doc.getElementById("title")?.textContent).toBe("Decorate the tree!");
+    expect(tree.doc.getElementById("toast")?.textContent).toBe("Ana decorated the tree");
+    expect(tree.doc.getElementById("meter-label")?.textContent).toBe("Tree lit! Thank you all");
+  });
+
   describe("árbol de donadores", () => {
     const lit = (p: Page) => p.doc.getElementById("stage")?.classList.contains("lit");
 

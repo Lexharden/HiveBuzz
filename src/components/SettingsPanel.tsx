@@ -157,7 +157,7 @@ export function SettingsPanel({ info, onChanged }: { info: AppInfo; onChanged: (
           <input
             type="number"
             min={1024}
-            max={65535}
+            max={65532}
             value={port}
             onChange={(e) => setPort(e.target.value)}
             className="w-32 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-sm"
