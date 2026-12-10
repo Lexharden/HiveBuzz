@@ -1795,6 +1795,9 @@
       "server": "Servidor local: {{detail}}"
     },
     "code": {
+      "db": {
+        "newerThanApp": "La base de datos la creó una versión más nueva de HiveBuzz (esquema {{schema}}) y este programa (v{{version}}) solo conoce hasta el {{known}}. Cierra esta copia y abre la versión más reciente: puede haber dos instalaciones (revisa «Aplicaciones instaladas» y los accesos directos)."
+      },
       "file": {
         "invalidPath": "La ruta del archivo no es válida.",
         "badExtension": "El archivo debe ser {{ext}}.",

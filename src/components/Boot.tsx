@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../lib/api";
@@ -11,6 +12,11 @@ import { systemApi } from "../lib/system";
 export function Boot({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<BootStatus>({ state: "starting" });
+  // La versión que falló: con dos instalaciones distintas, la captura del error ya dice cuál era.
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    void getVersion().then(setVersion, () => undefined);
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -38,6 +44,7 @@ export function Boot({ children }: { children: ReactNode }) {
     <div className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
       <img src="/logo.png" alt="" className={`h-20 w-20 ${status.state === "starting" ? "animate-pulse" : ""}`} />
       <h1 className="text-xl font-bold text-white">{t("app.name")}</h1>
+      {status.state === "failed" && version && <p className="-mt-3 text-xs text-zinc-500">v{version}</p>}
       {status.state === "starting" ? (
         <p className="text-sm text-zinc-400" role="status">
           {t("boot.starting")}
