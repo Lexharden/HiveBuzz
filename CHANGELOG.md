@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.7.1] - 2026-12-10
+
+### Mejorado
+- **Aviso claro si la base de datos es de una versión más nueva**: si abres una copia antigua de HiveBuzz (por ejemplo, quedó una instalación vieja junto a la nueva), en vez del error técnico de migraciones ahora dice qué versión es, hasta qué esquema llega y que revises si hay dos instalaciones. La pantalla de fallo de arranque muestra además la versión de la app.
+- **Copia de seguridad antes de migrar**: al actualizar, si la base cambia de esquema se guarda antes una copia (`hivebuzz.db.pre-migracion-N.bak`) en la carpeta de datos, por si hay que volver a una versión anterior.
+
 ## [0.7.0] - 2026-12-08
 
 ### Añadido
