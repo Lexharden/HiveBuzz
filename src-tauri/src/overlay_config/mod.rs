@@ -146,7 +146,7 @@ impl OverlayConfigService {
         let mut valid: Vec<(schema::Str, Map<String, Value>)> = Vec::new();
         for def in self.all_defs() {
             let patch = match all.get(def.id.as_ref()) {
-                Some(Value::Object(m)) => def.validate_patch(m)?,
+                Some(Value::Object(m)) => def.sanitize_stored(m)?,
                 Some(_) => return Err(AppError::Invalid(format!("configuración inválida para «{}»", def.id))),
                 None => Map::new(),
             };

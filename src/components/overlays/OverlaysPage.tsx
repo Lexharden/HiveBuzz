@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, pickFile } from "../../lib/api";
 import { useUiChanged } from "../../lib/useUiChanged";
-import type { AppInfo, CustomOverlay, OverlayConfig, OverlayDef } from "../../lib/types";
+import type { AppInfo, ConfigValue, CustomOverlay, OverlayConfig, OverlayDef } from "../../lib/types";
 import { Btn, Card, ErrorText, toast } from "../ui";
 import { CustomOverlayPanel, NewCustomOverlay, StatusDot } from "./CustomOverlays";
 import { Preview } from "./Preview";
@@ -90,7 +90,7 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
 
   /** Aplica el cambio en pantalla al instante y lo manda al backend con un pequeño retardo. */
   const change = useCallback(
-    (key: string, value: string | number | boolean) => {
+    (key: string, value: ConfigValue) => {
       setConfig((c) => ({ ...c, [key]: value }));
       const pending = timers.current;
       const prev = pending.get(key);

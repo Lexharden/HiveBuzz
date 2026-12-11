@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::custom_overlays::manifest::{self as custom_manifest, Manifest};
-use crate::custom_overlays::{is_valid_id, is_valid_token, package as custom_package, Source, ID_PREFIX};
+use crate::custom_overlays::{is_valid_id, is_valid_token, package as custom_package, Source, DATA_DIR as CUSTOM_DATA_DIR, ID_PREFIX};
+use crate::overlay_config::schema::{file_extensions, is_asset_name};
+use crate::server::custom::{is_data_name, ASSETS_DIR, FILES_DIR, MAX_STATE_BYTES};
 use crate::db::Db;
 use crate::error::{AppError, Result};
 use crate::fonts::{self, FontFace, FONT_EXT, MAX_FONT_BYTES};
@@ -39,16 +41,18 @@ const MEDIA_DIR: &str = "media";
 const FONTS_DIR: &str = "fonts";
 /// Overlays personalizados importados: en el paquete y en la carpeta de datos (`custom-overlays/<id>/…`).
 pub const CUSTOM_DIR: &str = "custom-overlays";
-/// Tope de overlays personalizados en un paquete.
-const MAX_CUSTOM_OVERLAYS: usize = 100;
+/// Su estado y sus datos (`custom-overlays-data/<id>/state.json`, `…/files/…`, `…/assets/…`), en el paquete y en la
+/// carpeta de datos. El estado va aparte de `hivebuzz-config.json`: puede ser grande.
+const STATE_FILE: &str = "state.json";
 /// Tope de archivos de fuente en un paquete (60 familias × negrita/normal con holgura).
 const MAX_FONT_FACES: usize = 240;
 /// Tope de regalos hechos a mano en un paquete.
 const MAX_GIFTS: usize = 2_000;
 
 pub const PENDING_FILE: &str = "pending-import.zip";
-const MAX_ENTRIES: usize = 5_000;
-const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
+/// Guarda técnica de memoria: `hivebuzz-config.json` se lee entero (el estado y los archivos de los overlays
+/// personalizados van en entradas propias, así que esto solo son ajustes, reglas y manifiestos).
+const MAX_CONFIG_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SOUND_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_MEDIA_BYTES: u64 = 60 * 1024 * 1024;
 const MAX_SETTING_BYTES: usize = 256 * 1024;
@@ -74,11 +78,27 @@ pub struct CustomOverlayBundle {
     pub token: String,
     pub manifest: Value,
     pub created_ms: i64,
-    /// Su estado propio (p. ej. los donadores del árbol).
-    #[serde(default)]
+    /// Su estado propio (p. ej. los donadores del árbol). Los paquetes anteriores lo traían aquí; los de ahora, en
+    /// `custom-overlays-data/<id>/state.json` (ver `state_file`). Al importar, se lee aquí desde donde venga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<Value>,
+    /// El estado va en su propia entrada del paquete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_file: bool,
     /// Rutas relativas de sus archivos.
     pub files: Vec<String>,
+    /// Sus datos: `files/<nombre>` (lo que guardó con `HB.files`) y `assets/<nombre>` (archivos de sus ajustes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_files: Vec<String>,
+}
+
+/// `files/<nombre>` o `assets/<nombre interno>`: lo único que puede haber en los datos de un overlay.
+fn valid_data_file(rel: &str) -> bool {
+    match rel.split_once('/') {
+        Some((FILES_DIR, name)) => is_data_name(name),
+        Some((ASSETS_DIR, name)) => is_asset_name(name, file_extensions("any").unwrap_or(&[])),
+        _ => false,
+    }
 }
 
 /// Contenido de `hivebuzz-config.json`.
@@ -205,7 +225,8 @@ pub async fn export(db: &Db, data_dir: &Path, dest: &Path, version: &str, now_ms
     }
     let mut skipped = Vec::new();
     let custom_dir = data_dir.join(CUSTOM_DIR);
-    let custom_overlays = export_custom_overlays(db, &custom_dir, &mut skipped).await?;
+    let custom_data_dir = data_dir.join(CUSTOM_DATA_DIR);
+    let (custom_overlays, custom_states) = export_custom_overlays(db, &custom_dir, &custom_data_dir, &mut skipped).await?;
     let mut overlays = Map::new();
     for (id, json) in db.list_overlay_configs().await? {
         // Solo la configuración de los personalizados que viajan.
@@ -277,15 +298,43 @@ pub async fn export(db: &Db, data_dir: &Path, dest: &Path, version: &str, now_ms
     };
     let summary = Summary::of(&bundle, skipped);
     let dest = dest.to_path_buf();
-    tokio::task::spawn_blocking(move || write_zip(&bundle, &sounds_dir, &media_dir, &fonts_dir, &custom_dir, &dest))
+    let dirs = LibraryDirs { sounds: sounds_dir, media: media_dir, fonts: fonts_dir, custom: custom_dir, custom_data: custom_data_dir };
+    tokio::task::spawn_blocking(move || write_zip(bundle, &custom_states, &dirs, &dest))
         .await
         .map_err(|e| bad(format!("la exportación falló: {e}")))??;
     Ok(summary)
 }
 
-/// Los overlays personalizados importados, con la lista de sus archivos. Los vinculados se anotan como no incluidos.
-async fn export_custom_overlays(db: &Db, custom_dir: &Path, skipped: &mut Vec<String>) -> Result<Vec<CustomOverlayBundle>> {
+/// Carpetas de las bibliotecas que viajan en el paquete.
+struct LibraryDirs {
+    sounds: PathBuf,
+    media: PathBuf,
+    fonts: PathBuf,
+    custom: PathBuf,
+    custom_data: PathBuf,
+}
+
+/// Archivos de datos de un overlay (`files/…` y `assets/…`), los que son válidos.
+fn list_data_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
+    for sub in [FILES_DIR, ASSETS_DIR] {
+        let Ok(rd) = std::fs::read_dir(dir.join(sub)) else { continue };
+        for e in rd.filter_map(std::result::Result::ok) {
+            let rel = format!("{sub}/{}", e.file_name().to_string_lossy());
+            if e.file_type().is_ok_and(|t| t.is_file()) && valid_data_file(&rel) {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Los overlays personalizados importados, con la lista de sus archivos y de sus datos, y sus estados (cada uno irá
+/// en su propia entrada). Los vinculados se anotan como no incluidos.
+async fn export_custom_overlays(db: &Db, custom_dir: &Path, data_dir: &Path, skipped: &mut Vec<String>) -> Result<(Vec<CustomOverlayBundle>, Vec<(String, String)>)> {
+    let mut out = Vec::new();
+    let mut states = Vec::new();
     for row in db.list_custom_overlays().await? {
         let manifest: Value = serde_json::from_str(&row.manifest).unwrap_or(Value::Null);
         let name = manifest.get("name").and_then(Value::as_str).unwrap_or(&row.id).to_string();
@@ -302,13 +351,53 @@ async fn export_custom_overlays(db: &Db, custom_dir: &Path, skipped: &mut Vec<St
                 continue;
             }
         };
-        let state = db.get_custom_overlay_state(&row.id).await?.and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(Value::is_object);
-        out.push(CustomOverlayBundle { id: row.id, token: row.token, manifest, created_ms: row.created_ms, state, files: files.into_iter().map(|f| f.rel).collect() });
+        // El estado se lee sin interpretarlo: solo se comprueba que es un objeto (si no, no viaja).
+        let state = db.get_custom_overlay_state(&row.id).await?.filter(|s| serde_json::from_str::<Value>(s).is_ok_and(|v| v.is_object()));
+        let data_files = {
+            let dir = data_dir.join(&row.id);
+            tokio::task::spawn_blocking(move || list_data_files(&dir)).await.map_err(bad)?
+        };
+        let state_file = state.is_some();
+        if let Some(s) = state {
+            states.push((row.id.clone(), s));
+        }
+        out.push(CustomOverlayBundle {
+            id: row.id,
+            token: row.token,
+            manifest,
+            created_ms: row.created_ms,
+            state: None,
+            state_file,
+            files: files.into_iter().map(|f| f.rel).collect(),
+            data_files,
+        });
     }
-    Ok(out)
+    Ok((out, states))
 }
 
-fn write_zip(bundle: &Bundle, sounds_dir: &Path, media_dir: &Path, fonts_dir: &Path, custom_dir: &Path, dest: &Path) -> Result<()> {
+/// Copia un archivo al zip sin cargarlo entero en memoria (ZIP64 si hace falta).
+fn zip_copy(zip: &mut zip::ZipWriter<File>, name: &str, src: &Path) -> Result<()> {
+    let size = std::fs::metadata(src)?.len();
+    zip.start_file(name, custom_package::zip_options(name, size)).map_err(bad)?;
+    std::io::copy(&mut File::open(src)?, zip)?;
+    Ok(())
+}
+
+/// Como [`zip_copy`], pero un archivo que ya no existe no es un error (`false`): los datos de un overlay los puede
+/// borrar o sustituir su propia página mientras se exporta.
+fn zip_copy_if_present(zip: &mut zip::ZipWriter<File>, name: &str, src: &Path) -> Result<bool> {
+    let mut file = match File::open(src) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    let size = file.metadata()?.len();
+    zip.start_file(name, custom_package::zip_options(name, size)).map_err(bad)?;
+    std::io::copy(&mut file, zip)?;
+    Ok(true)
+}
+
+fn write_zip(mut bundle: Bundle, states: &[(String, String)], dirs: &LibraryDirs, dest: &Path) -> Result<()> {
     // Se escribe a un temporal y se renombra: un fallo a medias no deja un archivo roto con el nombre bueno.
     let mut tmp = dest.as_os_str().to_owned();
     tmp.push(".part");
@@ -316,29 +405,39 @@ fn write_zip(bundle: &Bundle, sounds_dir: &Path, media_dir: &Path, fonts_dir: &P
     let result = (|| -> Result<()> {
         let file = File::create(&tmp)?;
         let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file(CONFIG_ENTRY, opts).map_err(bad)?;
-        zip.write_all(&serde_json::to_vec_pretty(bundle)?)?;
-        // Audio e imagen ya vienen comprimidos: se guardan tal cual.
-        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+        // Los datos de los overlays primero: los que desaparecen mientras tanto se quitan de la lista, y la
+        // configuración (que la lleva) se escribe al final.
+        for c in &mut bundle.custom_overlays {
+            let id = c.id.clone();
+            let mut kept = Vec::with_capacity(c.data_files.len());
+            for rel in std::mem::take(&mut c.data_files) {
+                if zip_copy_if_present(&mut zip, &format!("{CUSTOM_DATA_DIR}/{id}/{rel}"), &dirs.custom_data.join(&id).join(&rel))? {
+                    kept.push(rel);
+                }
+            }
+            c.data_files = kept;
+        }
         for s in &bundle.sounds {
-            zip.start_file(format!("{SOUNDS_DIR}/{}", s.file), stored).map_err(bad)?;
-            zip.write_all(&std::fs::read(sounds_dir.join(&s.file))?)?;
+            zip_copy(&mut zip, &format!("{SOUNDS_DIR}/{}", s.file), &dirs.sounds.join(&s.file))?;
         }
         for m in &bundle.media {
-            zip.start_file(format!("{MEDIA_DIR}/{}", m.file), stored).map_err(bad)?;
-            zip.write_all(&std::fs::read(media_dir.join(&m.file))?)?;
+            zip_copy(&mut zip, &format!("{MEDIA_DIR}/{}", m.file), &dirs.media.join(&m.file))?;
         }
         for f in &bundle.fonts {
-            zip.start_file(format!("{FONTS_DIR}/{}", f.file), stored).map_err(bad)?;
-            zip.write_all(&std::fs::read(fonts_dir.join(&f.file))?)?;
+            zip_copy(&mut zip, &format!("{FONTS_DIR}/{}", f.file), &dirs.fonts.join(&f.file))?;
         }
         for c in &bundle.custom_overlays {
             for rel in &c.files {
-                zip.start_file(format!("{CUSTOM_DIR}/{}/{rel}", c.id), opts).map_err(bad)?;
-                zip.write_all(&std::fs::read(custom_dir.join(&c.id).join(rel))?)?;
+                zip_copy(&mut zip, &format!("{CUSTOM_DIR}/{}/{rel}", c.id), &dirs.custom.join(&c.id).join(rel))?;
             }
         }
+        for (id, state) in states {
+            zip.start_file(format!("{CUSTOM_DATA_DIR}/{id}/{STATE_FILE}"), opts).map_err(bad)?;
+            zip.write_all(state.as_bytes())?;
+        }
+        zip.start_file(CONFIG_ENTRY, opts).map_err(bad)?;
+        serde_json::to_writer_pretty(&mut zip, &bundle)?;
         zip.finish().map_err(bad)?;
         Ok(())
     })();
@@ -359,10 +458,9 @@ fn write_zip(bundle: &Bundle, sounds_dir: &Path, media_dir: &Path, fonts_dir: &P
 /// Lee y valida un archivo sin tocar nada. Devuelve el paquete ya depurado y lo que se descartó.
 pub fn inspect(path: &Path) -> Result<(Bundle, Vec<String>)> {
     let file = File::open(path)?;
+    // Sin tope de entradas: los overlays personalizados pueden tener muchos archivos. Cada biblioteca se valida
+    // entrada a entrada más abajo y lo que no está en la lista blanca simplemente no se extrae.
     let mut archive = zip::ZipArchive::new(file).map_err(|e| bad(format!("no es un .zip válido ({e})")))?;
-    if archive.len() > MAX_ENTRIES {
-        return Err(bad("demasiados archivos dentro"));
-    }
     let mut raw = Vec::new();
     {
         let entry = archive.by_name(CONFIG_ENTRY).map_err(|_| bad("no contiene hivebuzz-config.json"))?;
@@ -458,16 +556,13 @@ fn sanitize(b: &mut Bundle, archive: &mut zip::ZipArchive<File>, skipped: &mut V
         }
     }
 
-    // Overlays personalizados: id, manifiesto y archivos válidos y presentes, con los mismos límites que al importar.
+    // Overlays personalizados: id, manifiesto, archivos y datos válidos y presentes, con las mismas reglas que al
+    // importar. Sin tope de número ni de tamaño: al extraer manda el espacio libre del disco.
     let mut custom_defs: HashMap<String, OverlayDef> = HashMap::new();
     let mut tokens = HashSet::new();
     let mut customs = Vec::new();
     for mut c in std::mem::take(&mut b.custom_overlays) {
         let label = c.manifest.get("name").and_then(Value::as_str).map_or_else(|| c.id.clone(), str::to_string);
-        if customs.len() >= MAX_CUSTOM_OVERLAYS {
-            skipped.push(format!("overlay personalizado «{label}» descartado: demasiados overlays"));
-            continue;
-        }
         let checked = if !is_valid_id(&c.id) || custom_defs.contains_key(&c.id) {
             Err("id no válido o repetido".to_string())
         } else if !is_valid_token(&c.token) || !tokens.insert(c.token.clone()) {
@@ -477,11 +572,15 @@ fn sanitize(b: &mut Bundle, archive: &mut zip::ZipArchive<File>, skipped: &mut V
         };
         match checked {
             Ok(manifest) => {
-                // Un estado que no es un objeto o es demasiado grande se descarta (el overlay sí entra).
-                let fits = c.state.as_ref().is_some_and(|s| s.is_object() && s.to_string().len() <= crate::server::custom::MAX_STATE_BYTES);
-                if c.state.is_some() && !fits {
+                // Un estado que no es un objeto se descarta (el overlay sí entra). El de su propia entrada se
+                // comprueba al aplicar (se lee entonces, para no tenerlo en memoria dos veces).
+                if c.state.as_ref().is_some_and(|s| !s.is_object()) {
                     skipped.push(format!("estado del overlay personalizado «{label}» descartado"));
                     c.state = None;
+                }
+                if c.state_file && !archive.by_name(&format!("{CUSTOM_DATA_DIR}/{}/{STATE_FILE}", c.id)).is_ok_and(|e| e.is_file()) {
+                    skipped.push(format!("estado del overlay personalizado «{label}» descartado: falta en el paquete"));
+                    c.state_file = false;
                 }
                 custom_defs.insert(c.id.clone(), manifest.to_def(&c.id, "es"));
                 customs.push(c);
@@ -495,7 +594,7 @@ fn sanitize(b: &mut Bundle, archive: &mut zip::ZipArchive<File>, skipped: &mut V
     let mut overlays = Map::new();
     for (id, cfg) in std::mem::take(&mut b.overlays) {
         match (find_overlay(&id).or_else(|| custom_defs.get(&id).cloned()), cfg) {
-            (Some(def), Value::Object(m)) => match def.validate_patch(&m) {
+            (Some(def), Value::Object(m)) => match def.sanitize_stored(&m) {
                 Ok(valid) if !valid.is_empty() => {
                     overlays.insert(id, Value::Object(valid));
                 }
@@ -586,25 +685,29 @@ fn sanitize(b: &mut Bundle, archive: &mut zip::ZipArchive<File>, skipped: &mut V
 /// Valida un overlay personalizado del paquete y devuelve su manifiesto.
 fn check_custom_overlay(c: &CustomOverlayBundle, archive: &mut zip::ZipArchive<File>) -> std::result::Result<Manifest, String> {
     let manifest = custom_manifest::parse(&c.manifest.to_string()).map_err(|e| format!("manifiesto no válido ({e})"))?;
-    if c.files.is_empty() || c.files.len() > custom_package::MAX_FILES {
-        return Err("número de archivos no válido".into());
+    if c.files.is_empty() {
+        return Err("no tiene archivos".into());
     }
-    let mut seen = HashSet::new();
-    let mut total: u64 = 0;
+    let mut seen = HashSet::with_capacity(c.files.len());
     for rel in &c.files {
         if !custom_package::allowed_file(rel) || !seen.insert(rel.to_lowercase()) {
             return Err(format!("archivo no permitido: «{rel}»"));
         }
-        match archive.by_name(&format!("{CUSTOM_DIR}/{}/{rel}", c.id)) {
-            Ok(e) if e.is_file() => total = total.saturating_add(e.size()),
-            _ => return Err(format!("falta el archivo «{rel}» en el paquete")),
+        if !archive.by_name(&format!("{CUSTOM_DIR}/{}/{rel}", c.id)).is_ok_and(|e| e.is_file()) {
+            return Err(format!("falta el archivo «{rel}» en el paquete"));
         }
-    }
-    if total > custom_package::MAX_PACKAGE_BYTES {
-        return Err("los archivos son demasiado grandes".into());
     }
     if !seen.contains(&manifest.entry.to_lowercase()) {
         return Err(format!("falta la página «{}»", manifest.entry));
+    }
+    let mut seen = HashSet::with_capacity(c.data_files.len());
+    for rel in &c.data_files {
+        if !valid_data_file(rel) || !seen.insert(rel.to_lowercase()) {
+            return Err(format!("dato no permitido: «{rel}»"));
+        }
+        if !archive.by_name(&format!("{CUSTOM_DATA_DIR}/{}/{rel}", c.id)).is_ok_and(|e| e.is_file()) {
+            return Err(format!("falta el dato «{rel}» en el paquete"));
+        }
     }
     Ok(manifest)
 }
@@ -694,11 +797,11 @@ pub async fn apply_pending(db: &Db, data_dir: &Path, now_ms: i64) -> Result<Opti
 async fn apply_file(db: &Db, data_dir: &Path, path: &Path, now_ms: i64) -> Result<Summary> {
     let path_owned = path.to_path_buf();
     let data_dir = data_dir.to_path_buf();
-    let dirs = (data_dir.join(SOUNDS_DIR), data_dir.join(MEDIA_DIR), data_dir.join(FONTS_DIR), data_dir.join(CUSTOM_DIR));
+    let dirs = (data_dir.join(SOUNDS_DIR), data_dir.join(MEDIA_DIR), data_dir.join(FONTS_DIR), data_dir.join(CUSTOM_DIR), data_dir.join(CUSTOM_DATA_DIR));
     let (bundle, skipped) = tokio::task::spawn_blocking(move || -> Result<(Bundle, Vec<String>)> {
-        let (bundle, skipped) = inspect(&path_owned)?;
+        let (mut bundle, mut skipped) = inspect(&path_owned)?;
         extract_files(&path_owned, &bundle, &dirs.0, &dirs.1, &dirs.2)?;
-        extract_custom_overlays(&path_owned, &bundle, &dirs.3)?;
+        extract_custom_overlays(&path_owned, &mut bundle, &dirs.3, &dirs.4, &mut skipped)?;
         Ok((bundle, skipped))
     })
     .await
@@ -739,41 +842,72 @@ fn extract_files(path: &Path, b: &Bundle, sounds_dir: &Path, media_dir: &Path, f
     Ok(())
 }
 
-/// Extrae cada overlay personalizado a una carpeta temporal y la pone en su sitio (sustituye la que hubiera con el
-/// mismo id). El total de cada overlay se corta al límite al copiar: los tamaños declarados pueden mentir.
-fn extract_custom_overlays(path: &Path, b: &Bundle, custom_dir: &Path) -> Result<()> {
+/// Extrae `entries` (`(nombre en el zip, ruta relativa)`) a una carpeta temporal junto a `dest` y la pone en su sitio
+/// (sustituye la que hubiera). Copia en streaming y sin pasar de `left` bytes (lo que queda del margen del disco):
+/// los tamaños declarados en el zip pueden mentir.
+fn extract_dir(archive: &mut zip::ZipArchive<File>, entries: &[(String, &str)], dest: &Path, left: &mut u64) -> Result<()> {
+    let parent = dest.parent().ok_or_else(|| bad("carpeta de destino no válida"))?;
+    std::fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
+    let result = (|| -> Result<()> {
+        std::fs::create_dir_all(&tmp)?;
+        let progress = custom_package::Progress::new();
+        for (entry_name, rel) in entries {
+            let target = custom_package::safe_rel_path(rel).map(|r| tmp.join(r)).ok_or_else(|| bad(format!("ruta no válida: {rel}")))?;
+            if let Some(p) = target.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            let mut entry = archive.by_name(entry_name).map_err(|e| bad(format!("{entry_name}: {e}")))?;
+            let written = custom_package::copy_tracked(&mut entry, &mut File::create(&target)?, *left, &progress)?;
+            *left -= written;
+        }
+        if dest.exists() {
+            std::fs::remove_dir_all(dest)?;
+        }
+        std::fs::rename(&tmp, dest)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result
+}
+
+/// Extrae cada overlay personalizado (sus archivos y sus datos) y lee su estado. Sustituye lo que hubiera con el mismo
+/// id. Sin tope de tamaño: manda el espacio libre del disco.
+fn extract_custom_overlays(path: &Path, b: &mut Bundle, custom_dir: &Path, custom_data_dir: &Path, skipped: &mut Vec<String>) -> Result<()> {
     if b.custom_overlays.is_empty() {
         return Ok(());
     }
     std::fs::create_dir_all(custom_dir)?;
     let mut archive = zip::ZipArchive::new(File::open(path)?).map_err(bad)?;
-    for c in &b.custom_overlays {
-        let tmp = custom_dir.join(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
-        let result = (|| -> Result<()> {
-            let mut left = custom_package::MAX_PACKAGE_BYTES;
-            for rel in &c.files {
-                let target = custom_package::safe_rel_path(rel).map(|r| tmp.join(r)).ok_or_else(|| bad(format!("ruta no válida: {rel}")))?;
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let entry_name = format!("{CUSTOM_DIR}/{}/{rel}", c.id);
-                let entry = archive.by_name(&entry_name).map_err(|e| bad(format!("{entry_name}: {e}")))?;
-                let written = std::io::copy(&mut entry.take(left + 1), &mut File::create(&target)?)?;
-                if written > left {
-                    return Err(bad(format!("el overlay «{}» supera el tamaño permitido", c.id)));
-                }
-                left -= written;
+    let mut left = crate::disk::budget(custom_dir).unwrap_or(u64::MAX);
+    for c in &mut b.custom_overlays {
+        let files: Vec<(String, &str)> = c.files.iter().map(|rel| (format!("{CUSTOM_DIR}/{}/{rel}", c.id), rel.as_str())).collect();
+        extract_dir(&mut archive, &files, &custom_dir.join(&c.id), &mut left)?;
+        let data: Vec<(String, &str)> = c.data_files.iter().map(|rel| (format!("{CUSTOM_DATA_DIR}/{}/{rel}", c.id), rel.as_str())).collect();
+        let data_dest = custom_data_dir.join(&c.id);
+        if data.is_empty() {
+            // Sin datos en el paquete: los que hubiera de antes se quitan (el overlay vuelve a como estaba).
+            if data_dest.exists() {
+                std::fs::remove_dir_all(&data_dest)?;
             }
-            let dest = custom_dir.join(&c.id);
-            if dest.exists() {
-                std::fs::remove_dir_all(&dest)?;
+        } else {
+            extract_dir(&mut archive, &data, &data_dest, &mut left)?;
+        }
+        if c.state_file {
+            let name = format!("{CUSTOM_DATA_DIR}/{}/{STATE_FILE}", c.id);
+            // Se lee entero en memoria: con el mismo tope que admite el servidor (lo que diga el zip puede mentir).
+            let mut raw = Vec::new();
+            archive.by_name(&name).map_err(|e| bad(format!("{name}: {e}")))?.take(MAX_STATE_BYTES as u64 + 1).read_to_end(&mut raw)?;
+            if raw.len() > MAX_STATE_BYTES {
+                skipped.push(format!("estado del overlay personalizado «{}» descartado: demasiado grande", c.id));
+                continue;
             }
-            std::fs::rename(&tmp, &dest)?;
-            Ok(())
-        })();
-        if let Err(e) = result {
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(e);
+            match serde_json::from_slice::<Value>(&raw) {
+                Ok(v @ Value::Object(_)) => c.state = Some(v),
+                _ => skipped.push(format!("estado del overlay personalizado «{}» descartado: no es válido", c.id)),
+            }
         }
     }
     Ok(())

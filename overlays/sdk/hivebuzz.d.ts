@@ -112,8 +112,18 @@ declare namespace HiveBuzz {
 
   type ChannelName = keyof Channels;
 
-  /** Valores de los ajustes declarados en `settings` del manifiesto (ya validados por HiveBuzz). */
-  type Config = Record<string, string | number | boolean>;
+  /**
+   * Valores de los ajustes declarados en `settings` del manifiesto (ya validados por HiveBuzz). Un ajuste `list` es un
+   * `string[]`; uno `file` es el nombre interno del archivo elegido (o `""`): pásalo a `HB.asset` para usarlo.
+   */
+  type Config = Record<string, string | number | boolean | string[]>;
+
+  /** Un archivo guardado con `HB.files`. */
+  interface StoredFile {
+    name: string;
+    size: number;
+    modifiedMs: number;
+  }
 
   interface StartOptions {
     /** Configuración del usuario. Llega al conectar y cada vez que la cambia (`first` = la primera vez). */
@@ -137,9 +147,33 @@ declare namespace HiveBuzz {
     /** Estado propio del overlay: lo guarda HiveBuzz y sobrevive a recargas de OBS y a reinicios. */
     state: {
       get(): Record<string, unknown> | null;
-      /** Guarda un objeto JSON (máximo 64 KB). Varias llamadas seguidas se envían juntas. `false` si no es un objeto. */
+      /**
+       * Guarda un objeto JSON (sin límite práctico; para archivos o datos enormes usa `files`). Varias llamadas
+       * seguidas se envían juntas. `false` si no es un objeto.
+       */
       set(value: Record<string, unknown>): boolean;
     };
+    /**
+     * Archivos propios del overlay (SDK 2): se guardan en HiveBuzz, sobreviven a reinicios, viajan en las copias de
+     * seguridad y se borran con «Reiniciar estado». Nombres de una sola parte con una extensión permitida
+     * (`partida.json`, `foto.png`…). Sin límite de tamaño ni de cantidad más allá del espacio en disco.
+     */
+    files: {
+      list(): Promise<StoredFile[]>;
+      /** Guarda o sustituye. Un valor que no sea Blob, ArrayBuffer o texto se guarda como JSON. */
+      put(name: string, data: Blob | ArrayBuffer | ArrayBufferView | string | unknown): Promise<void>;
+      /** `null` si no existe. */
+      get(name: string): Promise<Blob | null>;
+      text(name: string): Promise<string | null>;
+      json<T = unknown>(name: string): Promise<T | null>;
+      /** URL para `<img src>`, `new Audio(...)`, `fetch`… */
+      url(name: string): string;
+      /** `false` si no existía. */
+      remove(name: string): Promise<boolean>;
+      delete(name: string): Promise<boolean>;
+    };
+    /** URL del archivo elegido en un ajuste `file` (su valor en `config`), o `null` si no hay ninguno (SDK 2). */
+    asset(value: unknown): string | null;
     /** `true` en un overlay personalizado. */
     custom: boolean;
     /** `true` dentro de la vista previa de HiveBuzz. */

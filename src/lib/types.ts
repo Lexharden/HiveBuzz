@@ -323,8 +323,13 @@ export type FieldDef =
   | (FieldBase & { kind: "number"; default: number; min: number; max: number; step: number })
   | (FieldBase & { kind: "select"; default: string; options: [string, string][] })
   | (FieldBase & { kind: "bool"; default: boolean })
-  | (FieldBase & { kind: "text"; default: string; maxLen: number })
-  | (FieldBase & { kind: "font"; default: string });
+  /** Sin `maxLen`: sin límite. `multiline`: admite saltos de línea. */
+  | (FieldBase & { kind: "text"; default: string; maxLen?: number; multiline?: boolean })
+  | (FieldBase & { kind: "font"; default: string })
+  /** Lista de textos (un elemento por línea en el formulario). Sin `maxItems`/`maxLen`: sin límite. */
+  | (FieldBase & { kind: "list"; default: string[]; maxItems?: number; maxLen?: number })
+  /** Archivo elegido por el usuario: el valor es el nombre interno del archivo copiado, o `""`. */
+  | (FieldBase & { kind: "file"; accept: string; extensions: string[] });
 
 export interface OverlayDef {
   id: string;
@@ -335,7 +340,17 @@ export interface OverlayDef {
   fields: FieldDef[];
 }
 
-export type OverlayConfig = Record<string, string | number | boolean>;
+export type ConfigValue = string | number | boolean | string[];
+
+export type OverlayConfig = Record<string, ConfigValue>;
+
+/** Progreso de una copia larga de overlays personalizados (evento `custom-overlay-progress`). */
+export interface CustomOverlayProgress {
+  done: number;
+  total: number;
+  /** `false` en el último aviso: la copia terminó. */
+  active: boolean;
+}
 
 // ---- Overlays personalizados (espejo de src-tauri/src/custom_overlays/service.rs y commands_custom.rs) ----
 

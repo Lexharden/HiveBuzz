@@ -8,6 +8,7 @@ import type {
   Counters,
   CustomOverlay,
   CustomOverlayInspect,
+  CustomOverlayProgress,
   OverlayTemplate,
   DonorEntry,
   FiredReport,
@@ -125,6 +126,9 @@ export const api = {
   regenerateCustomOverlayUrl: (id: string) => invoke<CustomOverlay>("regenerate_custom_overlay_url", { id }),
   exportCustomOverlay: (id: string, path: string) => invoke<CustomOverlayInspect>("export_custom_overlay", { id, path }),
   openCustomOverlayFolder: (id: string) => invoke<void>("open_custom_overlay_folder", { id }),
+  /** Copia el archivo elegido para un ajuste `file`; devuelve el valor que hay que guardar en ese ajuste. */
+  addCustomOverlayAsset: (id: string, key: string, path: string) => invoke<string>("add_custom_overlay_asset", { id, key, path }),
+  cancelCustomOverlayJobs: () => invoke<void>("cancel_custom_overlay_jobs"),
   listOverlayTemplates: () => invoke<OverlayTemplate[]>("list_overlay_templates"),
   createCustomOverlayFromTemplate: (template: string, folder: string | null) =>
     invoke<CustomOverlay>("create_custom_overlay_from_template", { template, folder }),
@@ -175,6 +179,9 @@ export const onUiChanged = (topics: readonly UiTopic[], cb: () => void): Promise
   listen<{ topics: UiTopic[] }>("ui-changed", (e) => {
     if (e.payload.topics.some((t) => topics.includes(t))) cb();
   });
+
+export const onCustomOverlayProgress = (cb: (p: CustomOverlayProgress) => void): Promise<UnlistenFn> =>
+  listen<CustomOverlayProgress>("custom-overlay-progress", (e) => cb(e.payload));
 
 export const onInstallProgress =(cb: (p: InstallProgress) => void): Promise<UnlistenFn> =>
   listen<InstallProgress>("tts-install-progress", (e) => cb(e.payload));

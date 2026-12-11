@@ -19,11 +19,12 @@ describe("instrucciones para la IA", () => {
       const p = aiPrompt(lang);
       expect(p).toContain('<script src="/sdk/v1/hivebuzz.js"></script>');
       expect(p).toContain('id="hb-manifest"');
-      expect(p).toContain('"sdk": 1');
-      for (const fn of ["onConfig", "onState", "onEvent", "onOverlay", "onReset", "HB.state.set", "HB.img", "HB.el", "textContent"]) {
+      expect(p).toContain('"sdk": 2');
+      for (const fn of ["onConfig", "onState", "onEvent", "onOverlay", "onReset", "HB.state.set", "HB.files.put", "HB.asset", "HB.img", "HB.el", "textContent"]) {
         expect(p).toContain(fn);
       }
-      for (const kind of ["color", "number", "select", "bool", "text"]) expect(p).toContain(kind);
+      for (const kind of ["color", "number", "select", "bool", "text", "list", "file", "multiline"]) expect(p).toContain(kind);
+      expect(p).not.toMatch(/64 KB|hasta 40|up to 40|hasta 500|up to 500/);
       // Los canales que menciona existen de verdad.
       const channels = publicChannels();
       for (const ch of ["goals", "leaderboard", "likeboard", "counters", "jar"]) {

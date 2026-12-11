@@ -177,9 +177,43 @@ window.HB = (function () {
   /** Hay un cambio del estado sin enviar: mientras tanto no se acepta el que llegue del servidor (sería viejo). */
   var stateDirty = false;
   var stateTimer = null;
+  /** Un envío por HTTP en curso: el siguiente espera a que acabe (así nunca llega uno viejo después de uno nuevo). */
+  var stateSending = false;
+  /** Sube con cada «Reiniciar estado»: un envío que empezó antes ya no cuenta (ni se reintenta). */
+  var stateGen = 0;
+  /** Un mensaje del WebSocket admite hasta 16 MB: un estado más grande se envía por HTTP. */
+  var STATE_WS_MAX = 15 * 1024 * 1024;
+  var customBase = custom ? "/o/" + token + "/" : null;
+  function byteLength(text) {
+    // Cota superior barata (UTF-16 → UTF-8 nunca pasa de 3 bytes por unidad); solo se mide de verdad si hace falta.
+    if (text.length * 3 <= STATE_WS_MAX) return text.length;
+    return new Blob([text]).size;
+  }
+  function scheduleState(ms) {
+    if (!stateTimer) stateTimer = setTimeout(flushState, ms);
+  }
   function flushState() {
     stateTimer = null;
-    if (!stateDirty || !socket || socket.readyState !== 1) return;
+    if (!stateDirty || stateSending) return;
+    var text = JSON.stringify(stateValue);
+    if (byteLength(text) > STATE_WS_MAX) {
+      stateSending = true;
+      stateDirty = false;
+      var gen = stateGen;
+      var failed = false;
+      fetch(customBase + "__state", { method: "PUT", headers: { "Content-Type": "application/json" }, body: text })
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); })
+        .catch(function () { failed = true; })
+        .then(function () {
+          stateSending = false;
+          // Se reinició mientras tanto: lo enviado era el estado viejo (el servidor ya lo rechaza); no se reintenta.
+          if (failed && gen === stateGen) stateDirty = true;
+          // Fallo: se reintenta con calma. Cambios hechos mientras tanto: se envían enseguida.
+          if (stateDirty) scheduleState(failed ? 5000 : 500);
+        });
+      return;
+    }
+    if (!socket || socket.readyState !== 1) return;
     try {
       socket.send(JSON.stringify({ type: "state", data: stateValue }));
       stateDirty = false;
@@ -188,15 +222,67 @@ window.HB = (function () {
   var state = {
     /** Último estado conocido (o `null`). Llega al conectar, antes de cualquier evento: ver `onState`. */
     get: function () { return stateValue; },
-    /** Guarda el estado (un objeto JSON, máximo 64 KB). Se agrupa: varias llamadas seguidas son un solo envío. */
+    /**
+     * Guarda el estado (un objeto JSON, sin límite práctico). Se agrupa: varias llamadas seguidas son un solo envío.
+     * Para archivos o datos muy grandes es mejor `HB.files`.
+     */
     set: function (obj) {
       if (!custom || !obj || typeof obj !== "object" || Array.isArray(obj)) return false;
       stateValue = obj;
       stateDirty = true;
-      if (!stateTimer) stateTimer = setTimeout(flushState, 500);
+      scheduleState(500);
       return true;
     }
   };
+
+  // ---- Archivos propios de un overlay personalizado (`HB.files`) ----
+  function fileUrl(name) {
+    if (!custom) throw new Error("HB.files solo existe en los overlays personalizados");
+    return customBase + "__files/" + encodeURIComponent(String(name));
+  }
+  function httpFail(r) {
+    return r.text().then(function (t) { throw new Error("HB.files: " + r.status + (t ? " " + t : "")); });
+  }
+  var files = {
+    /** Lista los archivos guardados: `[{ name, size, modifiedMs }]`. */
+    list: function () {
+      if (!custom) return Promise.reject(new Error("HB.files solo existe en los overlays personalizados"));
+      return fetch(customBase + "__files/").then(function (r) { return r.ok ? r.json() : httpFail(r); });
+    },
+    /**
+     * Guarda (o sustituye) un archivo. `data`: Blob/File, ArrayBuffer, texto, o cualquier otro valor (se guarda como JSON).
+     * El nombre es una sola parte con una extensión de las permitidas (p. ej. `partida.json`, `foto.png`).
+     */
+    put: function (name, data) {
+      var body = data instanceof Blob || data instanceof ArrayBuffer || ArrayBuffer.isView(data) || typeof data === "string" ? data : JSON.stringify(data);
+      return fetch(fileUrl(name), { method: "PUT", body: body }).then(function (r) { return r.ok ? undefined : httpFail(r); });
+    },
+    /** El archivo como Blob, o `null` si no existe. */
+    get: function (name) {
+      return fetch(fileUrl(name)).then(function (r) { return r.status === 404 ? null : r.ok ? r.blob() : httpFail(r); });
+    },
+    /** El archivo como texto, o `null`. */
+    text: function (name) {
+      return fetch(fileUrl(name)).then(function (r) { return r.status === 404 ? null : r.ok ? r.text() : httpFail(r); });
+    },
+    /** El archivo leído como JSON, o `null`. */
+    json: function (name) {
+      return fetch(fileUrl(name)).then(function (r) { return r.status === 404 ? null : r.ok ? r.json() : httpFail(r); });
+    },
+    /** URL para usar el archivo directamente (`<img src>`, `new Audio(...)`, `fetch`...). */
+    url: fileUrl,
+    /** Borra el archivo. `false` si no existía. */
+    remove: function (name) {
+      return fetch(fileUrl(name), { method: "DELETE" }).then(function (r) { return r.status === 404 ? false : r.ok ? true : httpFail(r); });
+    }
+  };
+  files["delete"] = files.remove;
+
+  /** URL del archivo elegido en un ajuste de tipo `file` (su valor en la configuración); `null` si no hay ninguno. */
+  function asset(value) {
+    if (!custom || typeof value !== "string" || !value) return null;
+    return customBase + "__assets/" + encodeURIComponent(value);
+  }
 
   /** Avisa a HiveBuzz de que el overlay ya está mostrando la alerta `id` (para sincronizar su sonido). */
   function shown(id) {
@@ -247,7 +333,7 @@ window.HB = (function () {
               opts.onOverlay(msg.channel, msg.data);
             }
           } else if (msg.type === "state" && custom) {
-            if (!stateDirty) stateValue = msg.data && typeof msg.data === "object" ? msg.data : null;
+            if (!stateDirty && !stateSending) stateValue = msg.data && typeof msg.data === "object" ? msg.data : null;
             if (opts.onState) opts.onState(stateValue, firstState);
             firstState = false;
           } else if (msg.type === "reload" && custom) {
@@ -255,6 +341,8 @@ window.HB = (function () {
           } else if (msg.type === "reset" && custom) {
             stateValue = null;
             stateDirty = false;
+            stateGen++;
+            if (stateTimer) { clearTimeout(stateTimer); stateTimer = null; }
             if (opts.onReset) opts.onReset(); else location.reload();
           } else if (msg.type === "history") {
             if (Array.isArray(msg.events)) msg.events.forEach(function (e) { deliver(e, true); });
@@ -275,7 +363,7 @@ window.HB = (function () {
   }
 
   return {
-    params: params, token: token, preview: preview, custom: custom, state: state,
+    params: params, token: token, preview: preview, custom: custom, state: state, files: files, asset: asset,
     t: t, el: el, img: img, coinsLabel: coinsLabel, platformBadge: platformBadge, isHttps: isHttps, isLocalMedia: isLocalMedia,
     fmt: fmt, clamp: clamp, userColor: userColor, trim: trim, expireAfter: expireAfter,
     applyStyle: applyStyle, start: start, shown: shown

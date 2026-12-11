@@ -63,9 +63,17 @@ mi-overlay/
 Un **`.hbo`** es esa carpeta comprimida en zip (con o sin una carpeta raíz). *Exportar .hbo* lo genera.
 
 Archivos permitidos: `html htm js mjs ts css json txt md`, imágenes `png jpg jpeg gif webp svg avif ico`, audio y
-vídeo `mp3 ogg wav m4a mp4 webm`, fuentes `woff woff2 ttf otf` y modelos 3D `glb gltf bin`. Límites: 500 archivos, 50 MB en
-total, 5 MB para un `.html` suelto, 8 niveles de carpetas. Los archivos ocultos, `__MACOSX`, `Thumbs.db` y
-`desktop.ini` se ignoran.
+vídeo `mp3 ogg wav m4a mp4 webm`, fuentes `woff woff2 ttf otf` y modelos 3D `glb gltf bin`. **No hay límite** de
+archivos, de tamaño ni de carpetas: la única guarda es el espacio en disco (HiveBuzz deja siempre 512 MB libres y avisa
+antes de empezar si un paquete no cabe). Las copias largas muestran el progreso y se pueden cancelar sin dejar nada a
+medias. Los archivos ocultos, `__MACOSX`, `Thumbs.db` y `desktop.ini` se ignoran.
+
+### `.hbignore`
+
+En una carpeta vinculada puedes tener archivos de trabajo que no deben ir en el overlay. Ponlos en un archivo
+`.hbignore` en la raíz, un patrón por línea (como `.gitignore`): `*.psd`, `src/` (solo carpetas si acaba en `/`),
+`docs/**`, `build/*.map`. Un patrón sin `/` vale para cualquier carpeta; con `/`, se cuenta desde la raíz. Las líneas
+con `#` son comentarios. `node_modules` nunca se incluye. Lo ignorado no se exporta ni recarga el overlay al cambiar.
 
 ## La página
 
@@ -97,7 +105,9 @@ el estado guardado y los últimos eventos (con `replay = true`: úsalo para no r
 | | |
 |---|---|
 | `HB.start(opciones)` | Conecta con HiveBuzz. |
-| `HB.state.get()` / `HB.state.set(obj)` | Estado propio del overlay: un objeto JSON de hasta 64 KB que HiveBuzz guarda (sobrevive a recargas de OBS y a reinicios). Varias llamadas seguidas se envían juntas (cada ~0,5 s). |
+| `HB.state.get()` / `HB.state.set(obj)` | Estado propio del overlay: un objeto JSON que HiveBuzz guarda (sobrevive a recargas de OBS y a reinicios). Varias llamadas seguidas se envían juntas (cada ~0,5 s). Sin límite práctico: si es muy grande se envía por HTTP solo. |
+| `HB.files.put(nombre, datos)`, `.get`, `.text`, `.json`, `.url`, `.list()`, `.remove` | **SDK 2.** Archivos propios del overlay (partidas, imágenes generadas, grabaciones…). Nombre de una sola parte con una extensión permitida. Sin límite más allá del disco; viajan en la copia de seguridad y se borran con *Reiniciar estado*. |
+| `HB.asset(valor)` | **SDK 2.** URL del archivo elegido por el usuario en un ajuste `file` (su valor en `config`), o `null`. |
 | `HB.el(tag, clase, texto)` | Crea un elemento; el texto va siempre como texto, nunca como HTML. |
 | `HB.img(url, clase)` | Imagen remota segura (solo HTTPS, sin referrer); `null` si la URL no vale. |
 | `HB.fmt(n)` | Número con separadores del idioma. |
@@ -141,24 +151,38 @@ Los tipos completos están en [`overlays/sdk/hivebuzz.d.ts`](../overlays/sdk/hiv
     { "key": "max", "label": { "es": "Máximo", "en": "Maximum" }, "kind": "number", "default": 10, "min": 1, "max": 50, "step": 1 },
     { "key": "mode", "label": "Modo", "kind": "select", "default": "a", "options": [["a", "Opción A"], ["b", { "es": "Opción B", "en": "Option B" }]] },
     { "key": "names", "label": "Mostrar nombres", "kind": "bool", "default": true },
-    { "key": "title", "label": "Título", "kind": "text", "default": "", "maxLen": 60 }
+    { "key": "title", "label": "Título", "kind": "text", "default": "", "maxLen": 60 },
+    { "key": "message", "label": "Mensaje", "kind": "text", "multiline": true },
+    { "key": "words", "label": "Palabras", "kind": "list", "default": ["hola", "gracias"], "maxItems": 100 },
+    { "key": "logo", "label": "Logo", "kind": "file", "accept": "image" }
   ]
 }
 ```
 
 | Campo | Reglas |
 |---|---|
-| `sdk` | Obligatorio; `1`. Un overlay que pide un SDK más nuevo no se importa. |
-| `name` | Obligatorio; hasta 60 caracteres. `version` y `author`, hasta 40; `description`, hasta 300. |
+| `sdk` | Obligatorio; `1` o `2`. Los tipos `list` y `file` y `multiline` necesitan `2`. Un overlay que pide un SDK más nuevo no se importa. |
+| `name` | Obligatorio. `version`, `author` y `description`, opcionales. Sin límite de longitud. |
 | `entry` | Página de entrada (`.html` dentro del overlay); por defecto `index.html`. |
-| `size` | Tamaño sugerido para la fuente de navegador (hasta 7680×4320). |
+| `size` | Tamaño sugerido para la fuente de navegador. |
 | `subscribe.events` | Tipos de evento que recibe. Sin el campo, **todos**; `[]` = ninguno. |
 | `subscribe.channels` | Canales públicos que recibe (tabla de arriba). |
-| `settings` | Hasta 40. `key`: letra inicial y luego letras, números o `_` (máx. 40). `label`: texto o `{ "es": …, "en": … }` (por defecto, la clave). `group`: `style` o `behavior` (por defecto). |
+| `settings` | Sin límite (con muchos, el formulario añade un buscador y grupos plegables). `key`: letra inicial y luego letras, números o `_`. `label`: texto o `{ "es": …, "en": … }` (por defecto, la clave). `group`: `style` o `behavior` (por defecto). |
 
-Tipos de ajuste: `color` (`#RRGGBB`), `number` (`min`, `max`, `step`; el `default` debe ser `min + n·step`), `select`
-(`options`: hasta 50 pares `[valor, etiqueta]`), `bool` y `text` (`maxLen` hasta 500, 100 por defecto). HiveBuzz dibuja
-el formulario, valida lo que guarda el usuario (acota números, descarta valores desconocidos) y lo envía a `onConfig`.
+Tipos de ajuste:
+
+| Tipo | Valor | Opciones |
+|---|---|---|
+| `color` | `"#RRGGBB"` | |
+| `number` | número | `min`, `max`, `step`; el `default` debe ser `min + n·step`. |
+| `select` | texto | `options`: pares `[valor, etiqueta]`, sin límite. |
+| `bool` | `true`/`false` | |
+| `text` | texto | `maxLen` opcional (con `"sdk": 1`, sin él son 100). `"multiline": true` (SDK 2) admite saltos de línea. |
+| `list` | lista de textos | **SDK 2.** `default` (lista), `maxItems` y `maxLen` opcionales. El usuario escribe uno por línea. |
+| `file` | nombre interno o `""` | **SDK 2.** `accept`: `image` (por defecto), `audio`, `video`, `font` o `any`. El archivo se copia a HiveBuzz; úsalo con `HB.asset(config.clave)`. |
+
+`maxLen` y `maxItems` son límites **tuyos**: solo existen si los pones. HiveBuzz dibuja el formulario, valida lo que
+guarda el usuario (acota números, avisa si un texto se pasa, descarta valores desconocidos) y lo envía a `onConfig`.
 
 ### Manifiesto incrustado
 
@@ -187,5 +211,7 @@ usa *Cambiar carpeta*: la URL y los ajustes se conservan.
   TikTok y Twitch). No hay acceso a internet, a la API local de HiveBuzz ni a otros overlays.
 - Solo **leen**: los eventos y canales declarados en su manifiesto. Lo único que pueden enviar es su propio estado.
 - Inserta siempre el texto de los usuarios con `textContent` o `HB.el`, nunca con `innerHTML`.
-- La copia de seguridad incluye los overlays importados (archivos, ajustes y estado); los vinculados a una carpeta son
-  de tu equipo y no se incluyen.
+- Lo que una página puede escribir se limita a su propio estado y a sus archivos (`HB.files`), en una carpeta solo
+  suya y sin rutas: no puede tocar nada más del equipo.
+- La copia de seguridad incluye los overlays importados (archivos, ajustes, estado, archivos guardados con `HB.files` y
+  los elegidos en ajustes `file`); los vinculados a una carpeta son de tu equipo y no se incluyen.

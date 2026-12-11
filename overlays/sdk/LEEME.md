@@ -23,14 +23,21 @@ HB.start({
   onOverlay(channel, data){ /* canales: goals, leaderboard, counters… */ },
   onReset()               { /* el usuario reinició el estado */ },
 });
-HB.state.set({ ... });    // se guarda en HiveBuzz (máx. 64 KB)
+HB.state.set({ ... });    // se guarda en HiveBuzz (sobrevive a recargas y reinicios)
+
+// SDK 2: archivos propios (partidas, imágenes generadas…), sin límite más allá del disco.
+await HB.files.put("partida.json", { nivel: 3 });
+const partida = await HB.files.json("partida.json");
+img.src = HB.files.url("foto.png");
+// SDK 2: archivo elegido por el usuario en un ajuste "file".
+logo.src = HB.asset(config.logo) ?? "img/logo-por-defecto.png";
 ```
 
 ## Manifiesto
 
 ```json
 {
-  "sdk": 1,
+  "sdk": 2,
   "name": "Mi overlay",
   "version": "1.0.0",
   "author": "tu-nombre",
@@ -41,14 +48,22 @@ HB.state.set({ ... });    // se guarda en HiveBuzz (máx. 64 KB)
     { "key": "max", "label": { "es": "Máximo", "en": "Maximum" }, "kind": "number", "default": 10, "min": 1, "max": 50 },
     { "key": "mode", "label": "Modo", "kind": "select", "default": "a", "options": [["a", "Opción A"], ["b", "Opción B"]] },
     { "key": "names", "label": "Mostrar nombres", "kind": "bool", "default": true },
-    { "key": "title", "label": "Título", "kind": "text", "default": "", "maxLen": 60 }
+    { "key": "title", "label": "Título", "kind": "text", "default": "", "maxLen": 60 },
+    { "key": "message", "label": "Mensaje", "kind": "text", "multiline": true },
+    { "key": "words", "label": "Palabras", "kind": "list", "default": ["hola", "gracias"] },
+    { "key": "logo", "label": "Logo", "kind": "file", "accept": "image" }
   ]
 }
 ```
 
 - **Eventos:** `gift`, `chat`, `like`, `follow`, `share`, `subscribe`, `join`, `emote`, `liveEnd`. Sin `events` recibe todos.
 - **Canales:** `goals`, `leaderboard`, `likeboard`, `counters`, `jar`, `timer`, `poll`, `wheel`, `nowplaying`, `songqueue`.
-- **Ajustes:** `color`, `number`, `select`, `bool` y `text`. Con `"group": "style"` salen en la sección de estilo.
+- **Ajustes:** `color`, `number`, `select`, `bool`, `text` y, con `"sdk": 2`, `list` (lista de textos), `file`
+  (`accept`: `image`, `audio`, `video`, `font` o `any`) y `text` con `"multiline": true`. Con `"group": "style"` salen
+  en la sección de estilo. No hay tope de ajustes, opciones ni longitud de los textos: `maxLen` y `maxItems` son
+  opcionales y solo los pones si tu overlay los necesita.
+- **Archivos de trabajo:** lo que no deba ir en el overlay (fuentes de diseño, `src/`…) se excluye con un archivo
+  `.hbignore` (un patrón por línea, como `.gitignore`: `*.psd`, `src/`, `docs/**`). `node_modules` nunca se incluye.
 
 ## Límites
 

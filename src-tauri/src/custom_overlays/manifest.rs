@@ -8,6 +8,14 @@
 //!
 //! Un HTML sin manifiesto también vale: se usa su `<title>` como nombre, recibe todos los eventos y no tiene ajustes.
 //! Lo que llega del creador se valida entero ([`parse`]); lo guardado en la base de datos ya es un [`Manifest`] válido.
+//!
+//! **Sin topes de contenido**: ni de longitud de los textos, ni de número de ajustes, opciones o idiomas. Se valida la
+//! forma (claves, tipos, colores, rangos), no la cantidad. Lo único acotado es el tamaño del JSON en memoria
+//! ([`MAX_MANIFEST_BYTES`]), una guarda técnica que ningún manifiesto real roza.
+//!
+//! SDK 2 añade los ajustes `list` y `file`, el texto `multiline` y el texto sin `maxLen` (sin tope; en SDK 1, sin
+//! `maxLen` eran 100). Un manifiesto que los use debe declarar `"sdk": 2`: así una versión anterior de HiveBuzz dice
+//! «actualiza» en vez de un error confuso.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
@@ -17,27 +25,18 @@ use serde_json::Value;
 
 use crate::error::{AppError, Result};
 use crate::events::EventType;
-use crate::overlay_config::schema::{FieldDef, FieldKind, Group, OverlayDef};
+use crate::overlay_config::schema::{file_extensions, FieldDef, FieldKind, Group, OverlayDef, FILE_ACCEPT};
 
 /// Versión del SDK que entiende esta versión de HiveBuzz.
-pub const SDK_VERSION: u64 = 1;
+pub const SDK_VERSION: u64 = 2;
 /// Página de entrada por defecto (y la única en un overlay de un solo archivo).
 pub const DEFAULT_ENTRY: &str = "index.html";
 /// Nombre del manifiesto dentro de una carpeta o paquete.
 pub const MANIFEST_FILE: &str = "manifest.json";
-/// Tamaño máximo del manifiesto.
-pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
-/// Ajustes que puede declarar un overlay.
-pub const MAX_SETTINGS: usize = 40;
-const MAX_OPTIONS: usize = 50;
-const MAX_LANGS: usize = 10;
-const MAX_NAME: usize = 60;
-const MAX_LABEL: usize = 80;
-const MAX_SHORT: usize = 40;
-const MAX_DESCRIPTION: usize = 300;
-const MAX_TEXT_LEN: usize = 500;
-const DEFAULT_TEXT_LEN: usize = 100;
-const MAX_SIZE: (u32, u32) = (7680, 4320);
+/// Guarda técnica: tamaño del JSON del manifiesto que se lee en memoria (no es un límite de contenido).
+pub const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
+/// En SDK 1, un texto sin `maxLen` tenía como mucho 100 caracteres (se conserva para no cambiar overlays ya hechos).
+const SDK1_TEXT_LEN: usize = 100;
 
 /// Canales de HiveBuzz que un overlay personalizado puede escuchar: estado público del directo. No están, a
 /// propósito, la configuración de otros overlays (`config:*`), las alertas (llevan rutas del servidor principal) ni
@@ -61,19 +60,19 @@ impl Localized {
         }
     }
 
-    fn validated(self, what: &str, max: usize) -> Result<Self> {
+    fn validated(self, what: &str) -> Result<Self> {
         match self {
-            Self::Text(s) => Ok(Self::Text(clean_text(&s, what, max)?)),
+            Self::Text(s) => Ok(Self::Text(clean_text(&s, what)?)),
             Self::ByLang(m) => {
-                if m.is_empty() || m.len() > MAX_LANGS {
-                    return Err(bad(format!("«{what}» debe tener entre 1 y {MAX_LANGS} idiomas")));
+                if m.is_empty() {
+                    return Err(bad(format!("«{what}» debe tener al menos un idioma")));
                 }
                 let mut out = BTreeMap::new();
                 for (lang, text) in m {
                     if !is_lang_code(&lang) {
                         return Err(bad(format!("«{what}»: código de idioma no válido «{}»", shorten(&lang))));
                     }
-                    out.insert(lang, clean_text(&text, what, max)?);
+                    out.insert(lang, clean_text(&text, what)?);
                 }
                 Ok(Self::ByLang(out))
             }
@@ -105,8 +104,25 @@ pub enum SettingKind {
     Number { default: f64, min: f64, max: f64, step: f64 },
     Select { default: String, options: Vec<(String, Localized)> },
     Bool { default: bool },
+    /// Sin `max_len`, sin tope.
     #[serde(rename_all = "camelCase")]
-    Text { default: String, max_len: usize },
+    Text {
+        default: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_len: Option<usize>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        multiline: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    List {
+        default: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_items: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_len: Option<usize>,
+    },
+    /// Archivo elegido por el usuario; `accept` es una clave de [`FILE_ACCEPT`].
+    File { accept: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,7 +158,7 @@ pub struct Manifest {
 impl Manifest {
     /// Manifiesto de un HTML que no trae uno: su título, todos los eventos, ningún canal ni ajuste.
     pub fn fallback(title: Option<String>) -> Self {
-        let name = title.and_then(|t| clean_text(&t, "name", MAX_NAME).ok()).unwrap_or_else(|| "Overlay".to_string());
+        let name = title.and_then(|t| clean_text(&t, "name").ok()).unwrap_or_else(|| "Overlay".to_string());
         Self {
             sdk: SDK_VERSION,
             name,
@@ -164,6 +180,11 @@ impl Manifest {
     /// ¿Recibe este canal?
     pub fn wants_channel(&self, channel: &str) -> bool {
         self.subscribe.channels.iter().any(|c| c == channel)
+    }
+
+    /// Claves de los ajustes de tipo `file` (sus valores son archivos de los datos del overlay).
+    pub fn file_keys(&self) -> impl Iterator<Item = &str> {
+        self.settings.iter().filter(|s| matches!(s.kind, SettingKind::File { .. })).map(|s| s.key.as_str())
     }
 
     /// El esquema de ajustes como un overlay más (lo usan la validación de la configuración y el formulario de la UI).
@@ -189,7 +210,12 @@ impl Setting {
                 options: options.iter().map(|(v, l)| (owned(v), owned(l.resolve(lang)))).collect(),
             },
             SettingKind::Bool { default } => FieldKind::Bool { default: *default },
-            SettingKind::Text { default, max_len } => FieldKind::Text { default: owned(default), max_len: *max_len },
+            SettingKind::Text { default, max_len, multiline } => FieldKind::Text { default: owned(default), max_len: *max_len, multiline: *multiline },
+            SettingKind::List { default, max_items, max_len } => {
+                FieldKind::List { default: default.iter().map(|s| owned(s)).collect(), max_items: *max_items, max_len: *max_len }
+            }
+            // `accept` ya se validó: siempre es una clave conocida.
+            SettingKind::File { accept } => FieldKind::File { accept: owned(accept), extensions: file_extensions(accept).unwrap_or(&[]) },
         };
         FieldDef { key: owned(&self.key), label: owned(self.label.resolve(lang)), group: self.group, kind }
     }
@@ -236,6 +262,9 @@ struct RawSetting {
     step: Option<f64>,
     options: Option<Vec<RawOption>>,
     max_len: Option<usize>,
+    multiline: Option<bool>,
+    max_items: Option<usize>,
+    accept: Option<String>,
 }
 
 /// Opción de una lista: `["valor", "Etiqueta"]`, `["valor", {"es": …}]` o solo `"valor"`.
@@ -249,7 +278,7 @@ enum RawOption {
 /// Lee y valida un manifiesto en JSON.
 pub fn parse(json: &str) -> Result<Manifest> {
     if json.len() > MAX_MANIFEST_BYTES {
-        return Err(bad(format!("el manifiesto supera los {} KB", MAX_MANIFEST_BYTES / 1024)));
+        return Err(bad(format!("el manifiesto supera los {} MB", MAX_MANIFEST_BYTES / (1024 * 1024))));
     }
     let raw: RawManifest = serde_json::from_str(json).map_err(|e| bad(e.to_string()))?;
     validate(raw)
@@ -274,8 +303,8 @@ fn validate(raw: RawManifest) -> Result<Manifest> {
     if sdk == 0 {
         return Err(bad("«sdk» debe ser 1"));
     }
-    let name = clean_text(raw.name.as_deref().ok_or_else(|| bad("falta «name»"))?, "name", MAX_NAME)?;
-    let optional = |v: Option<String>, what: &str, max: usize| v.map(|s| clean_text(&s, what, max)).transpose();
+    let name = clean_text(raw.name.as_deref().ok_or_else(|| bad("falta «name»"))?, "name")?;
+    let optional = |v: Option<String>, what: &str| v.map(|s| clean_text(&s, what)).transpose();
     let entry = match raw.entry {
         Some(e) => {
             let e = e.trim().replace('\\', "/");
@@ -288,8 +317,8 @@ fn validate(raw: RawManifest) -> Result<Manifest> {
         None => DEFAULT_ENTRY.to_string(),
     };
     if let Some(s) = raw.size {
-        if s.width == 0 || s.height == 0 || s.width > MAX_SIZE.0 || s.height > MAX_SIZE.1 {
-            return Err(bad(format!("«size» debe estar entre 1×1 y {}×{}", MAX_SIZE.0, MAX_SIZE.1)));
+        if s.width == 0 || s.height == 0 {
+            return Err(bad("«size» debe tener ancho y alto mayores que 0"));
         }
     }
     let mut channels = Vec::new();
@@ -310,24 +339,21 @@ fn validate(raw: RawManifest) -> Result<Manifest> {
         }
         out
     });
-    if raw.settings.len() > MAX_SETTINGS {
-        return Err(bad(format!("demasiados ajustes (máximo {MAX_SETTINGS})")));
-    }
     let mut keys = HashSet::new();
     let mut settings = Vec::with_capacity(raw.settings.len());
     for s in raw.settings {
-        let setting = validate_setting(s)?;
+        let setting = validate_setting(s, sdk)?;
         if !keys.insert(setting.key.clone()) {
-            return Err(bad(format!("el ajuste «{}» está repetido", setting.key)));
+            return Err(bad(format!("el ajuste «{}» está repetido", shorten(&setting.key))));
         }
         settings.push(setting);
     }
     Ok(Manifest {
         sdk,
         name,
-        version: optional(raw.version, "version", MAX_SHORT)?,
-        author: optional(raw.author, "author", MAX_SHORT)?,
-        description: optional(raw.description, "description", MAX_DESCRIPTION)?,
+        version: optional(raw.version, "version")?,
+        author: optional(raw.author, "author")?,
+        description: optional(raw.description, "description")?,
         entry,
         size: raw.size,
         subscribe: Subscribe { events, channels },
@@ -335,22 +361,50 @@ fn validate(raw: RawManifest) -> Result<Manifest> {
     })
 }
 
-fn validate_setting(s: RawSetting) -> Result<Setting> {
-    if !is_setting_key(&s.key) {
-        return Err(bad(format!("clave de ajuste no válida «{}» (letra inicial, luego letras, números o «_», máximo 40)", shorten(&s.key))));
+impl RawSetting {
+    /// Campos opcionales presentes (para rechazar los que no corresponden al tipo).
+    fn present(&self) -> Vec<&'static str> {
+        [
+            ("min", self.min.is_some()),
+            ("max", self.max.is_some()),
+            ("step", self.step.is_some()),
+            ("options", self.options.is_some()),
+            ("maxLen", self.max_len.is_some()),
+            ("multiline", self.multiline.is_some()),
+            ("maxItems", self.max_items.is_some()),
+            ("accept", self.accept.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(name, on)| on.then_some(name))
+        .collect()
     }
+}
+
+fn validate_setting(s: RawSetting, sdk: u64) -> Result<Setting> {
+    if !is_setting_key(&s.key) {
+        return Err(bad(format!("clave de ajuste no válida «{}» (letra inicial, luego letras, números o «_»)", shorten(&s.key))));
+    }
+    let present = s.present();
     let key = s.key;
-    let at = |why: &str| bad(format!("ajuste «{key}»: {why}"));
+    let at = |why: &str| bad(format!("ajuste «{}»: {why}", shorten(&key)));
     let label = match s.label {
-        Some(l) => l.validated(&format!("{key}.label"), MAX_LABEL)?,
+        Some(l) => l.validated(&format!("{key}.label"))?,
         None => Localized::Text(key.clone()),
     };
-    let not_for_kind = |present: bool, what: &str| if present { Err(at(&format!("«{what}» no corresponde a este tipo"))) } else { Ok(()) };
+    // Cada tipo admite solo sus campos; lo demás es un error (probablemente una errata del creador).
+    let only = |allowed: &[&str]| match present.iter().find(|p| !allowed.contains(p)) {
+        Some(p) => Err(at(&format!("«{p}» no corresponde a este tipo"))),
+        None => Ok(()),
+    };
+    // Lo que añade el SDK 2 exige declararlo: una versión anterior de HiveBuzz lo rechazaría sin explicar por qué.
+    let needs_sdk2 = |what: &str| if sdk < 2 { Err(at(&format!("«{what}» necesita \"sdk\": 2"))) } else { Ok(()) };
+    let max_opt = |v: Option<usize>, what: &str| match v {
+        Some(0) => Err(at(&format!("«{what}» debe ser mayor que 0"))),
+        other => Ok(other),
+    };
     let kind = match s.kind.as_str() {
         "color" => {
-            not_for_kind(s.min.is_some() || s.max.is_some() || s.step.is_some(), "min/max/step")?;
-            not_for_kind(s.options.is_some(), "options")?;
-            not_for_kind(s.max_len.is_some(), "maxLen")?;
+            only(&[])?;
             let default = match &s.default {
                 None => "#ffffff".to_string(),
                 Some(Value::String(c)) if is_hex_color(c) => c.to_ascii_lowercase(),
@@ -359,8 +413,7 @@ fn validate_setting(s: RawSetting) -> Result<Setting> {
             SettingKind::Color { default }
         }
         "number" => {
-            not_for_kind(s.options.is_some(), "options")?;
-            not_for_kind(s.max_len.is_some(), "maxLen")?;
+            only(&["min", "max", "step"])?;
             let (min, max) = (s.min.unwrap_or(0.0), s.max.unwrap_or(100.0));
             let step = s.step.unwrap_or(1.0);
             if !(min.is_finite() && max.is_finite() && step.is_finite()) || min >= max || step <= 0.0 || step > max - min {
@@ -377,39 +430,38 @@ fn validate_setting(s: RawSetting) -> Result<Setting> {
             SettingKind::Number { default, min, max, step }
         }
         "select" => {
-            not_for_kind(s.min.is_some() || s.max.is_some() || s.step.is_some(), "min/max/step")?;
-            not_for_kind(s.max_len.is_some(), "maxLen")?;
+            only(&["options"])?;
             let raw = s.options.ok_or_else(|| at("falta «options»"))?;
-            if raw.is_empty() || raw.len() > MAX_OPTIONS {
-                return Err(at(&format!("«options» debe tener entre 1 y {MAX_OPTIONS} valores")));
+            if raw.is_empty() {
+                return Err(at("«options» debe tener al menos un valor"));
             }
             let mut options: Vec<(String, Localized)> = Vec::with_capacity(raw.len());
+            // Con un conjunto, miles de opciones se comprueban en tiempo lineal.
+            let mut seen = HashSet::with_capacity(raw.len());
             for o in raw {
                 let (value, label) = match o {
                     RawOption::Pair(v, l) => (v, Some(l)),
                     RawOption::Plain(v) => (v, None),
                 };
-                let value = clean_text(&value, &format!("{key}.options"), MAX_SHORT * 2)?;
-                if options.iter().any(|(v, _)| *v == value) {
-                    return Err(at(&format!("la opción «{value}» está repetida")));
+                let value = clean_text(&value, &format!("{key}.options"))?;
+                if !seen.insert(value.clone()) {
+                    return Err(at(&format!("la opción «{}» está repetida", shorten(&value))));
                 }
                 let label = match label {
-                    Some(l) => l.validated(&format!("{key}.options"), MAX_LABEL)?,
+                    Some(l) => l.validated(&format!("{key}.options"))?,
                     None => Localized::Text(value.clone()),
                 };
                 options.push((value, label));
             }
             let default = match &s.default {
                 None => options[0].0.clone(),
-                Some(Value::String(d)) if options.iter().any(|(v, _)| v == d) => d.clone(),
+                Some(Value::String(d)) if seen.contains(d) => d.clone(),
                 Some(_) => return Err(at("«default» debe ser uno de los valores de «options»")),
             };
             SettingKind::Select { default, options }
         }
         "bool" => {
-            not_for_kind(s.min.is_some() || s.max.is_some() || s.step.is_some(), "min/max/step")?;
-            not_for_kind(s.options.is_some(), "options")?;
-            not_for_kind(s.max_len.is_some(), "maxLen")?;
+            only(&[])?;
             let default = match &s.default {
                 None => false,
                 Some(v) => v.as_bool().ok_or_else(|| at("«default» debe ser true o false"))?,
@@ -417,27 +469,75 @@ fn validate_setting(s: RawSetting) -> Result<Setting> {
             SettingKind::Bool { default }
         }
         "text" => {
-            not_for_kind(s.min.is_some() || s.max.is_some() || s.step.is_some(), "min/max/step")?;
-            not_for_kind(s.options.is_some(), "options")?;
-            let max_len = s.max_len.unwrap_or(DEFAULT_TEXT_LEN);
-            if max_len == 0 || max_len > MAX_TEXT_LEN {
-                return Err(at(&format!("«maxLen» debe estar entre 1 y {MAX_TEXT_LEN}")));
+            only(&["maxLen", "multiline"])?;
+            let multiline = s.multiline.unwrap_or(false);
+            if s.multiline.is_some() {
+                needs_sdk2("multiline")?;
             }
+            // SDK 1 sin `maxLen` = 100 (como siempre); SDK 2 sin `maxLen` = sin tope.
+            let max_len = max_opt(s.max_len, "maxLen")?.or((sdk < 2).then_some(SDK1_TEXT_LEN));
+            let fits = |t: &str| max_len.is_none_or(|m| t.chars().count() <= m);
+            let clean = |t: &str| !t.chars().any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\t')));
             let default = match &s.default {
                 None => String::new(),
-                Some(Value::String(t)) if t.chars().count() <= max_len && !t.chars().any(char::is_control) => t.clone(),
-                Some(_) => return Err(at("«default» debe ser texto de una línea que no pase de «maxLen»")),
+                Some(Value::String(t)) => {
+                    let t = t.replace("\r\n", "\n");
+                    if !fits(&t) || !clean(&t) {
+                        return Err(at("«default» debe ser texto (de una línea si no es «multiline») que no pase de «maxLen»"));
+                    }
+                    t
+                }
+                Some(_) => return Err(at("«default» debe ser texto")),
             };
-            SettingKind::Text { default, max_len }
+            SettingKind::Text { default, max_len, multiline }
         }
-        other => return Err(at(&format!("tipo desconocido «{}» (color, number, select, bool o text)", shorten(other)))),
+        "list" => {
+            needs_sdk2("list")?;
+            only(&["maxItems", "maxLen"])?;
+            let max_items = max_opt(s.max_items, "maxItems")?;
+            let max_len = max_opt(s.max_len, "maxLen")?;
+            let default = match &s.default {
+                None => Vec::new(),
+                Some(Value::Array(items)) => {
+                    let mut out = Vec::with_capacity(items.len());
+                    for item in items {
+                        match item.as_str() {
+                            Some(t) if !t.trim().is_empty() && !t.chars().any(char::is_control) && max_len.is_none_or(|m| t.chars().count() <= m) => {
+                                out.push(t.to_string());
+                            }
+                            _ => return Err(at("cada elemento de «default» debe ser texto de una línea, no vacío, que no pase de «maxLen»")),
+                        }
+                    }
+                    if max_items.is_some_and(|m| out.len() > m) {
+                        return Err(at("«default» tiene más elementos que «maxItems»"));
+                    }
+                    out
+                }
+                Some(_) => return Err(at("«default» debe ser una lista de textos")),
+            };
+            SettingKind::List { default, max_items, max_len }
+        }
+        "file" => {
+            needs_sdk2("file")?;
+            only(&["accept"])?;
+            if s.default.is_some() {
+                return Err(at("un ajuste «file» no tiene «default»: el archivo lo elige el usuario"));
+            }
+            let accept = s.accept.unwrap_or_else(|| "image".to_string());
+            if file_extensions(&accept).is_none() {
+                let known: Vec<&str> = FILE_ACCEPT.iter().map(|(a, _)| *a).collect();
+                return Err(at(&format!("«accept» desconocido «{}» ({})", shorten(&accept), known.join(", "))));
+            }
+            SettingKind::File { accept }
+        }
+        other => return Err(at(&format!("tipo desconocido «{}» (color, number, select, bool, text, list o file)", shorten(other)))),
     };
     let setting = Setting { key: key.clone(), label, group: s.group.unwrap_or(Group::Behavior), kind };
     // El valor por defecto debe pasar la misma validación que los valores que guarde el usuario, sin cambiar.
     let field = setting.to_field("es");
     let dv = field.default_value();
-    if field.normalize(&dv).ok().as_ref() != Some(&dv) {
-        return Err(at("«default» no encaja con «step»"));
+    if field.check(&dv).ok().as_ref() != Some(&dv) {
+        return Err(at("«default» no encaja con las reglas del ajuste (p. ej. «step»)"));
     }
     Ok(setting)
 }
@@ -495,25 +595,29 @@ fn bad(detail: impl Into<String>) -> AppError {
     AppError::coded("customOverlay.badManifest", format!("manifiesto no válido: {detail}")).with("detail", detail)
 }
 
-/// Texto de una línea, sin caracteres de control, recortado y no vacío.
-fn clean_text(s: &str, what: &str, max: usize) -> Result<String> {
+/// Texto de una línea, sin caracteres de control, recortado y no vacío. Sin tope de longitud: la interfaz lo recorta
+/// al mostrarlo si no cabe.
+fn clean_text(s: &str, what: &str) -> Result<String> {
     let t: String = s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
     if t.is_empty() {
-        return Err(bad(format!("«{what}» no puede estar vacío")));
-    }
-    if t.chars().count() > max {
-        return Err(bad(format!("«{what}» no puede pasar de {max} caracteres")));
+        return Err(bad(format!("«{}» no puede estar vacío", shorten(what))));
     }
     Ok(t)
 }
 
+/// Para los mensajes de error: lo que escribió el creador puede ser larguísimo.
 fn shorten(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).take(40).collect()
+    let mut out: String = s.chars().filter(|c| !c.is_control()).take(40).collect();
+    if s.chars().count() > 40 {
+        out.push('…');
+    }
+    out
 }
 
+/// Letra inicial y luego letras, números o `_` (es un identificador: el overlay lo usa como propiedad de su config).
 fn is_setting_key(k: &str) -> bool {
     let mut chars = k.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && k.len() <= 40 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn is_lang_code(l: &str) -> bool {

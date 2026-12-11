@@ -79,6 +79,11 @@ impl Db {
         Ok(r.rows_affected() > 0)
     }
 
+    /// Ids de los overlays que tienen estado guardado (sin leer los estados, que pueden ser grandes).
+    pub async fn list_custom_overlay_state_ids(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM custom_overlays WHERE state IS NOT NULL ORDER BY id").fetch_all(&self.pool).await?)
+    }
+
     pub async fn get_custom_overlay_state(&self, id: &str) -> Result<Option<String>> {
         let row = sqlx::query("SELECT state FROM custom_overlays WHERE id = ?1").bind(id).fetch_optional(&self.pool).await?;
         Ok(row.and_then(|r| r.get::<Option<String>, _>("state")))

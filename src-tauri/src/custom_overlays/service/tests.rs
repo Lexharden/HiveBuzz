@@ -90,24 +90,93 @@ async fn deleting_removes_files_config_state_and_stops_serving() {
 }
 
 #[tokio::test]
-async fn state_is_limited_kept_in_memory_and_persisted_on_flush() {
+async fn state_is_an_object_kept_in_memory_persisted_on_flush_and_loaded_on_demand() {
     let r = rig().await;
     let info = r.svc.import(write_html(&r, "a.html", HTML)).await.expect("import");
     assert!(!r.svc.set_state(&info.id, json!([1, 2])), "solo objetos");
-    assert!(!r.svc.set_state(&info.id, json!({"big": "x".repeat(MAX_STATE_BYTES)})), "demasiado grande");
     assert!(!r.svc.set_state("custom-nada", json!({"a": 1})), "overlay inexistente");
+    // Sin el tope de 64 KB de antes: un estado de varios MB se acepta.
+    assert!(r.svc.set_state(&info.id, json!({"big": "x".repeat(4 * 1024 * 1024)})));
     assert!(r.svc.set_state(&info.id, json!({"balls": ["ana"]})));
-    assert_eq!(r.svc.state(&info.id), Some(json!({"balls": ["ana"]})));
+    assert_eq!(r.svc.state(&info.id).await, Some(json!({"balls": ["ana"]})));
     assert!(r.svc.get(&info.id).expect("info").has_state);
     assert_eq!(r.db.get_custom_overlay_state(&info.id).await.expect("db"), None, "todavía no se guardó");
     r.svc.flush().await;
     assert_eq!(r.db.get_custom_overlay_state(&info.id).await.expect("db").as_deref(), Some(r#"{"balls":["ana"]}"#));
 
-    // Tras «reiniciar» la app (servicio nuevo sobre la misma base), el estado y el overlay siguen ahí.
+    // Tras «reiniciar» la app (servicio nuevo sobre la misma base), el estado y el overlay siguen ahí. El estado no
+    // se carga hasta que una página lo pide, pero la interfaz ya sabe que existe.
     let again = CustomOverlayService::new(r.db.clone(), r.hub.clone(), r.tmp.path().join("store"), None, Arc::new(TestClock::default()));
     assert_eq!(again.load().await.expect("load"), 1);
-    assert_eq!(again.state(&info.id), Some(json!({"balls": ["ana"]})));
+    assert!(again.states.lock().expect("lock").is_empty(), "nada cargado al arrancar");
+    assert!(again.get(&info.id).expect("info").has_state);
+    assert_eq!(again.state(&info.id).await, Some(json!({"balls": ["ana"]})));
     assert!(again.resolve(&info.token).is_some());
+    // Un overlay sin estado no toca la base de datos.
+    let other = r.svc.import(write_html(&r, "b.html", HTML)).await.expect("import");
+    assert_eq!(again.state(&other.id).await, None);
+}
+
+#[tokio::test]
+async fn page_files_and_setting_files_live_in_the_overlay_data_folder() {
+    let r = rig().await;
+    let html = r##"<script type="application/json" id="hb-manifest">
+        {"sdk":2,"name":"Con archivos","settings":[{"key":"logo","kind":"file"},{"key":"sound","kind":"file","accept":"audio"}]}
+    </script>"##;
+    let info = r.svc.import(write_html(&r, "f.html", html)).await.expect("import");
+    let data = r.svc.data_dir_of(&info.id).expect("datos");
+    assert!(data.starts_with(r.tmp.path().join(DATA_DIR)));
+    assert_eq!(r.svc.data_dir_of("../fuera"), None);
+
+    // Archivo de un ajuste: se copia con un nombre interno y se valida el tipo.
+    let png = r.tmp.path().join("Logo Final.PNG");
+    std::fs::write(&png, b"png").expect("w");
+    let name = r.svc.add_asset(&info.id, "logo", png.clone()).await.expect("asset");
+    assert!(name.ends_with(".png") && data.join(ASSETS_DIR).join(&name).is_file());
+    assert!(r.svc.add_asset(&info.id, "sound", png.clone()).await.is_err(), "un sonido no puede ser una imagen");
+    assert!(r.svc.add_asset(&info.id, "nada", png.clone()).await.is_err(), "ajuste inexistente");
+    r.cfg.set(&info.id, &obj(json!({"logo": name}))).await.expect("guardar");
+    // Elegir otra imagen y guardarla deja huérfana la anterior.
+    let second = r.svc.add_asset(&info.id, "logo", png.clone()).await.expect("otra");
+    assert!(data.join(ASSETS_DIR).join(&name).is_file(), "la guardada se conserva");
+    // Un archivo recién elegido para otro ajuste y aún sin guardar (retardo de la interfaz) tampoco se borra.
+    let wav = r.tmp.path().join("ding.wav");
+    std::fs::write(&wav, b"RIFF").expect("w");
+    let pending = r.svc.add_asset(&info.id, "sound", wav).await.expect("sonido");
+    r.cfg.set(&info.id, &obj(json!({"logo": second}))).await.expect("guardar");
+    r.svc.gc_assets(&info.id, None).await;
+    assert!(data.join(ASSETS_DIR).join(&name).is_file() && data.join(ASSETS_DIR).join(&pending).is_file(), "recientes: se esperan");
+    // Pasado el margen, lo que no usa nadie se borra; lo que guarda un perfil, no.
+    r.db.save_profile(&crate::db::ProfileRow { id: "p".into(), name: "P".into(), updated_ms: 1, json: format!(r#"{{"overlays":{{"{}":{{"sound":"{pending}"}}}}}}"#, info.id) })
+        .await
+        .expect("perfil");
+    r.svc.gc_assets_older_than(&info.id, None, Duration::ZERO).await;
+    assert!(!data.join(ASSETS_DIR).join(&name).exists(), "la que ya no se usa se borra");
+    assert!(data.join(ASSETS_DIR).join(&pending).is_file(), "la usa un perfil");
+    assert!(data.join(ASSETS_DIR).join(&second).is_file());
+
+    // Archivos de la página (`HB.files`): cuentan como estado y «Reiniciar estado» los borra; los de ajustes no.
+    assert!(!r.svc.get(&info.id).expect("info").has_state);
+    std::fs::create_dir_all(data.join(FILES_DIR)).expect("dir");
+    std::fs::write(data.join(FILES_DIR).join("partida.json"), "{}").expect("w");
+    assert!(r.svc.get(&info.id).expect("info").has_state);
+    r.svc.reset_state(&info.id).await.expect("reset");
+    assert!(!data.join(FILES_DIR).exists());
+    assert!(data.join(ASSETS_DIR).join(&second).is_file());
+
+    // Borrar el overlay borra sus datos.
+    r.svc.delete(&info.id).await.expect("delete");
+    assert!(!data.exists());
+}
+
+#[tokio::test]
+async fn long_copies_report_progress_and_can_be_cancelled() {
+    let r = rig().await;
+    assert_eq!(r.svc.job_progress(), None);
+    // Una cancelación sin copias en curso no afecta a las siguientes.
+    r.svc.cancel_jobs();
+    assert!(r.svc.import(write_html(&r, "a.html", HTML)).await.is_ok());
+    assert_eq!(r.svc.job_progress(), None, "terminada, no queda en la lista");
 }
 
 #[tokio::test]
@@ -119,8 +188,13 @@ async fn resetting_the_state_clears_it_everywhere_and_tells_the_page() {
     let mut signals = r.svc.signals();
     r.svc.reset_state(&info.id).await.expect("reset");
     assert_eq!(signals.recv().await.expect("señal"), (info.id.clone(), Signal::Reset));
-    assert_eq!(r.svc.state(&info.id), None);
+    assert_eq!(r.svc.state(&info.id).await, None);
     assert_eq!(r.db.get_custom_overlay_state(&info.id).await.expect("db"), None);
+    // Un envío grande que empezó antes del reinicio trae el estado viejo: no se acepta. Uno posterior, sí.
+    let before = std::time::Instant::now() - Duration::from_secs(5);
+    assert!(!r.svc.set_state_since(&info.id, json!({"a": 1}), before));
+    assert!(r.svc.set_state_since(&info.id, json!({"a": 2}), std::time::Instant::now()));
+    assert_eq!(r.svc.state(&info.id).await, Some(json!({"a": 2})));
 }
 
 #[tokio::test]
@@ -186,9 +260,15 @@ async fn the_same_folder_cannot_be_linked_twice_and_bad_folders_are_rejected() {
     r.svc.link(dir.clone()).await.expect("link");
     assert!(matches!(r.svc.link(dir).await, Err(AppError::Coded { code: "customOverlay.alreadyLinked", .. })));
     assert!(matches!(r.svc.link(r.tmp.path().join("no-existe")).await, Err(AppError::Coded { code: "customOverlay.noFolder", .. })));
-    let bad = dev_folder(&r, "mala", r#"{"sdk":1,"name":"x"}"#);
-    std::fs::write(bad.join("virus.exe"), "MZ").expect("w");
-    assert!(matches!(r.svc.link(bad).await, Err(AppError::Coded { code: "customOverlay.badFile", .. })));
+    // Una carpeta de trabajo con cosas que no son del overlay se puede vincular (solo se lee el manifiesto y la
+    // página); al exportarla, lo que no vale es un error que dice cómo excluirlo, y `.hbignore` lo arregla.
+    let messy = dev_folder(&r, "mala", r#"{"sdk":1,"name":"x"}"#);
+    std::fs::write(messy.join("notas.psd"), "PSD").expect("w");
+    let info = r.svc.link(messy.clone()).await.expect("se vincula");
+    let dest = r.tmp.path().join("x.hbo");
+    assert!(matches!(r.svc.export(&info.id, dest.clone()).await, Err(AppError::Coded { code: "customOverlay.badFolderFile", .. })));
+    std::fs::write(messy.join(".hbignore"), "*.psd").expect("w");
+    assert_eq!(r.svc.export(&info.id, dest).await.expect("exporta").files, 2);
 }
 
 #[tokio::test]

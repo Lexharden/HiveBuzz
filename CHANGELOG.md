@@ -4,6 +4,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido
+- **Overlays personalizados sin límites**: ya no hay tope de archivos, tamaño, carpetas, ajustes, opciones ni longitud de los textos del manifiesto. La única guarda es el espacio en disco: HiveBuzz deja siempre 512 MB libres y avisa antes de empezar si algo no cabe.
+- **Progreso y cancelar** al importar, exportar o crear un overlay desde una plantilla: las copias grandes muestran cuánto llevan y se pueden cancelar sin dejar nada a medias.
+- **SDK 2 para creadores** (`"sdk": 2`): ajustes de tipo **lista** (uno por línea), **archivo** (el usuario elige una imagen, sonido, vídeo o fuente y el overlay lo usa con `HB.asset`) y **texto de varias líneas**; `HB.files` para guardar archivos propios (partidas, imágenes…) y estado sin el tope de 64 KB. Los overlays con `"sdk": 1` siguen funcionando igual.
+- **`.hbignore`** en las carpetas vinculadas: excluye archivos de trabajo (`*.psd`, `src/`…) al exportar; `node_modules` nunca se incluye. Vincular una carpeta con archivos de trabajo ya no falla.
+- Con muchos ajustes, el formulario de un overlay añade un **buscador** y **grupos plegables**.
+
+### Mejorado
+- Un texto de un ajuste que se pasa de su límite ahora **avisa** en vez de recortarse sin decir nada.
+- La copia de seguridad incluye también los archivos de los overlays personalizados (los de `HB.files` y los elegidos en sus ajustes), y el estado va en su propio archivo: ya no hay tope de overlays ni de tamaño.
+- El estado de los overlays personalizados se carga al abrirlos y no al arrancar la app.
+
 ## [0.7.1] - 2026-12-10
 
 ### Mejorado

@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 
 /// Prefijo de los ids internos (`custom-<uuid>`); nunca coincide con el de un overlay integrado.
 pub const ID_PREFIX: &str = "custom-";
+/// Carpeta (junto a la de los importados) con los datos de cada overlay, importado o vinculado:
+/// `custom-overlays-data/<id>/files/` (lo que guarda la página con `HB.files`) y `…/assets/` (archivos de sus ajustes).
+pub const DATA_DIR: &str = "custom-overlays-data";
 
 /// Id nuevo: `custom-` + 32 dígitos hexadecimales.
 pub fn new_id() -> String {

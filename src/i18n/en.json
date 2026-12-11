@@ -555,6 +555,17 @@
     "jarConfirmEmpty": "Empty the jar and clear the laps?",
     "groupStyle": "Style",
     "groupBehavior": "Behavior",
+    "searchSettings": "Search the {{count}} settings…",
+    "noSettingsMatch": "No setting matches the search.",
+    "listHint_one": "One per line ({{count}} item)",
+    "listHint_other": "One per line ({{count}} items)",
+    "listMaxItems": "up to {{count}}",
+    "listMaxLen": "{{count}} characters per line",
+    "fileNone": "No file",
+    "fileChosen": "{{ext}} file chosen",
+    "fileChoose": "Choose file…",
+    "fileChange": "Change…",
+    "fileRemove": "Remove",
     "urlHint": "Add this URL as a Browser Source in OBS. TikTok LIVE Studio only accepts HTTPS addresses: use “Copy (HTTPS)” after installing the certificate in Settings → HTTPS. Changes show instantly, no reload.",
     "copyLocalhost": "Copy (localhost)",
     "copyLocalhostHint": "Same address with “localhost” instead of 127.0.0.1, in case TikTok LIVE Studio rejects the other.",
@@ -611,6 +622,7 @@
     "fileFilter": "Overlay (.html, .hbo)",
     "import": "Import",
     "cancel": "Cancel",
+    "copying": "Copying… {{done}} of {{total}} MB",
     "files_one": "{{count}} file ({{mb}} MB)",
     "files_other": "{{count}} files ({{mb}} MB)",
     "settingsCount_one": "{{count}} setting",
@@ -1820,6 +1832,13 @@
       "settings": {
         "badPort": "The port must be between 1024 and 65532 (HiveBuzz also uses the next three)."
       },
+      "overlayConfig": {
+        "tooLong": "The text cannot be longer than {{max}} characters.",
+        "tooManyItems": "The list cannot have more than {{max}} items."
+      },
+      "disk": {
+        "full": "There is not enough disk space: HiveBuzz always leaves {{reserve}} MB free so your computer keeps working. Free up some space and try again."
+      },
       "tts": {
         "noVoices": "No TTS voices available: install Piper or use the Windows (SAPI) voices."
       },
@@ -1840,8 +1859,9 @@
         "badManifest": "The overlay manifest is not valid: {{detail}}",
         "newerSdk": "This overlay needs a newer version of HiveBuzz (SDK {{sdk}}). Update HiveBuzz to use it.",
         "notAPackage": "Not a valid overlay: choose an .html file or an .hbo package.",
-        "tooManyFiles": "The package has too many files (maximum {{max}}).",
         "badFile": "The package contains a file that is not allowed: “{{file}}”.",
+        "badFolderFile": "The folder contains a file that cannot go in an overlay: “{{file}}”. If it is a working file, exclude it by adding it to a .hbignore file in the folder.",
+        "cancelled": "Cancelled: nothing was saved.",
         "noEntry": "The overlay page is missing: “{{file}}”.",
         "alreadyLinked": "That folder is already linked.",
         "noFolder": "The folder cannot be found.",

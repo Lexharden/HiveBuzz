@@ -1,12 +1,43 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, errorMessage, pickFile, pickFolder } from "../../lib/api";
+import { api, errorMessage, onCustomOverlayProgress, pickFile, pickFolder } from "../../lib/api";
 import { aiPrompt } from "../../lib/aiPrompt";
-import type { CustomOverlay, CustomOverlayInspect, OverlayConfig, OverlayDef, OverlayTemplate } from "../../lib/types";
-import { Btn, Card, ErrorText, toast } from "../ui";
+import type { ConfigValue, CustomOverlay, CustomOverlayInspect, CustomOverlayProgress, OverlayConfig, OverlayDef, OverlayTemplate } from "../../lib/types";
+import { Btn, Card, ErrorText, ProgressBar, toast } from "../ui";
 import { Preview } from "./Preview";
 import { SchemaForm } from "./SchemaForm";
+
+/** Progreso de las copias largas (importar, exportar, plantillas) con un botón para cancelarlas. */
+function JobProgress() {
+  const { t } = useTranslation();
+  const [p, setP] = useState<CustomOverlayProgress | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const off = onCustomOverlayProgress((x) => alive && setP(x.active ? x : null));
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, []);
+  if (!p) return null;
+  const percent = p.total > 0 ? (p.done / p.total) * 100 : null;
+  return (
+    <div className="flex items-center gap-3 rounded-md bg-zinc-900 p-3">
+      <div className="min-w-0 flex-1">
+        <ProgressBar percent={percent} label={t("customOverlays.copying", { done: mb(p.done), total: mb(p.total) })} />
+      </div>
+      <Btn onClick={() => api.cancelCustomOverlayJobs()}>{t("customOverlays.cancel")}</Btn>
+    </div>
+  );
+}
+
+/** Base de las URL de los archivos de los ajustes (`…/o/<token>/__assets/`). */
+const assetBase = (o: CustomOverlay) => {
+  if (!o.url) return null;
+  const at = o.url.indexOf(o.token);
+  return at < 0 ? null : `${o.url.slice(0, at + o.token.length)}/__assets/`;
+};
 
 /** Extensiones que se pueden importar (espejo de `HTML_EXT` + `PACKAGE_EXT` del backend). */
 const IMPORT_EXT = ["html", "htm", "hbo", "zip"];
@@ -73,6 +104,7 @@ export function NewCustomOverlay({ onCreated }: { onCreated: (o: CustomOverlay) 
       <Card title={t("customOverlays.newTitle")} hint={t("customOverlays.newHint")}>
         <p className="text-sm text-zinc-400">{t("customOverlays.safety")}</p>
       </Card>
+      <JobProgress />
 
       <Card title={t("customOverlays.importTitle")} hint={t("customOverlays.importHint")}>
         {pending ? (
@@ -217,7 +249,7 @@ interface PanelProps {
   /** Error del servidor de personalizados (si no arrancó). */
   serverError: string | null;
   config: OverlayConfig;
-  onChange: (key: string, value: string | number | boolean) => void;
+  onChange: (key: string, value: ConfigValue) => void;
   onConfig: (c: OverlayConfig) => void;
   onDeleted: () => void;
 }
@@ -310,7 +342,7 @@ export function CustomOverlayPanel({ overlay: o, serverError, config, onChange, 
 
       {schema && schema.fields.length > 0 && (
         <Card>
-          <SchemaForm fields={schema.fields} config={config} onChange={onChange} literal />
+          <SchemaForm fields={schema.fields} config={config} onChange={onChange} literal assets={{ overlayId: o.id, baseUrl: assetBase(o) }} />
         </Card>
       )}
 
@@ -378,6 +410,9 @@ export function CustomOverlayPanel({ overlay: o, serverError, config, onChange, 
           >
             {t("customOverlays.delete")}
           </Btn>
+        </div>
+        <div className="mt-3">
+          <JobProgress />
         </div>
       </Card>
       <ErrorText error={error} />

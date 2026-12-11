@@ -44,7 +44,7 @@ fn a_full_manifest_is_parsed_and_normalized() {
     assert_eq!(m.settings[0].group, Group::Style);
     assert_eq!(m.settings[1].group, Group::Behavior, "comportamiento por defecto");
     assert_eq!(m.settings[1].kind, SettingKind::Number { default: 10.0, min: 1.0, max: 100_000.0, step: 1.0 });
-    assert_eq!(m.settings[4].kind, SettingKind::Text { default: String::new(), max_len: 40 });
+    assert_eq!(m.settings[4].kind, SettingKind::Text { default: String::new(), max_len: Some(40), multiline: false });
     // Lo guardado en la base de datos se vuelve a leer igual.
     let again: Manifest = serde_json::from_str(&serde_json::to_string(&m).expect("json")).expect("leer");
     assert_eq!(again, m);
@@ -88,28 +88,157 @@ fn unknown_top_level_fields_are_ignored_for_forward_compatibility() {
 
 #[test]
 fn a_newer_sdk_asks_to_update_hivebuzz() {
-    let (c, msg) = code(manifest(json!({"sdk": 2, "name": "x"})));
+    assert!(manifest(json!({"sdk": SDK_VERSION, "name": "x"})).is_ok());
+    let newer = SDK_VERSION + 1;
+    let (c, msg) = code(manifest(json!({"sdk": newer, "name": "x"})));
     assert_eq!(c, "customOverlay.newerSdk");
-    assert!(msg.contains("SDK 2"));
+    assert!(msg.contains(&format!("SDK {newer}")));
 }
 
 #[test]
-fn required_fields_and_basic_limits() {
+fn required_fields_and_shape() {
     for bad in [
         json!({"name": "x"}),
         json!({"sdk": 0, "name": "x"}),
         json!({"sdk": 1}),
         json!({"sdk": 1, "name": "   "}),
-        json!({"sdk": 1, "name": "x".repeat(61)}),
-        json!({"sdk": 1, "name": "x", "author": "a".repeat(41)}),
+        json!({"sdk": 1, "name": "x", "author": ""}),
         json!({"sdk": 1, "name": "x", "size": {"width": 0, "height": 10}}),
-        json!({"sdk": 1, "name": "x", "size": {"width": 9000, "height": 10}}),
         json!({"sdk": "1", "name": "x"}),
     ] {
         assert_eq!(code(manifest(bad.clone())).0, "customOverlay.badManifest", "{bad}");
     }
     assert_eq!(code(parse("no es json")).0, "customOverlay.badManifest");
-    assert_eq!(code(parse(&" ".repeat(MAX_MANIFEST_BYTES + 1))).0, "customOverlay.badManifest");
+    assert_eq!(code(parse(&" ".repeat(MAX_MANIFEST_BYTES + 1))).0, "customOverlay.badManifest", "guarda técnica de memoria");
+}
+
+#[test]
+fn there_are_no_content_limits() {
+    // Textos largos, tamaños grandes, miles de ajustes, opciones e idiomas: todo vale si tiene la forma correcta.
+    let long = "x".repeat(10_000);
+    let langs: serde_json::Map<String, Value> = (b'a'..=b'z').flat_map(|a| (b'a'..=b'z').map(move |b| format!("{}{}", a as char, b as char))).map(|l| (l, json!("Etiqueta"))).collect();
+    let options: Vec<String> = (0..5_000).map(|i| format!("opción {i}")).collect();
+    let label = "e".repeat(500);
+    let mut settings: Vec<Value> = (0..2_000).map(|i| json!({"key": format!("k{i}"), "kind": "bool", "label": label})).collect();
+    settings.push(json!({"key": "muchas", "kind": "select", "options": options, "label": langs}));
+    settings.push(json!({"key": format!("clave_{}", "larga".repeat(100)), "kind": "text", "maxLen": 1_000_000}));
+    let m = manifest(json!({
+        "sdk": 1, "name": long, "author": long, "version": long, "description": long,
+        "size": {"width": 16_000, "height": 16_000}, "settings": settings
+    }))
+    .expect("sin topes de contenido");
+    assert_eq!(m.name.chars().count(), 10_000);
+    assert_eq!(m.settings.len(), 2_002);
+    assert_eq!(m.size, Some(Size { width: 16_000, height: 16_000 }));
+    match &m.settings[2_000].kind {
+        SettingKind::Select { options, .. } => assert_eq!(options.len(), 5_000),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn sdk_2_features_need_sdk_2() {
+    for s in [
+        json!({"key": "a", "kind": "text", "multiline": true}),
+        json!({"key": "a", "kind": "list"}),
+        json!({"key": "a", "kind": "file"}),
+    ] {
+        let (c, msg) = code(manifest(json!({"sdk": 1, "name": "x", "settings": [s.clone()]})));
+        assert_eq!(c, "customOverlay.badManifest", "{s}");
+        assert!(msg.contains("\"sdk\": 2"), "{msg}");
+        assert!(manifest(json!({"sdk": 2, "name": "x", "settings": [s.clone()]})).is_ok(), "{s}");
+    }
+}
+
+#[test]
+fn text_without_max_len_is_100_in_sdk_1_and_unlimited_in_sdk_2() {
+    let one = |sdk: u64| manifest(json!({"sdk": sdk, "name": "x", "settings": [{"key": "t", "kind": "text"}]})).expect("ok").settings[0].kind.clone();
+    assert_eq!(one(1), SettingKind::Text { default: String::new(), max_len: Some(100), multiline: false });
+    assert_eq!(one(2), SettingKind::Text { default: String::new(), max_len: None, multiline: false });
+    let def = manifest(json!({"sdk": 2, "name": "x", "settings": [{"key": "t", "kind": "text"}]})).expect("ok").to_def("c", "es");
+    let huge = "y".repeat(100_000);
+    assert_eq!(def.validate_patch(json!({"t": huge}).as_object().expect("obj")).expect("sin tope")["t"].as_str().map(str::len), Some(100_000));
+}
+
+#[test]
+fn multiline_text_keeps_line_breaks_and_over_long_values_are_an_error_not_a_cut() {
+    let m = manifest(json!({"sdk": 2, "name": "x", "settings": [
+        {"key": "msg", "kind": "text", "multiline": true, "maxLen": 10, "default": "a\r\nb"},
+        {"key": "one", "kind": "text", "maxLen": 3}
+    ]}))
+    .expect("ok");
+    assert_eq!(m.settings[0].kind, SettingKind::Text { default: "a\nb".into(), max_len: Some(10), multiline: true });
+    let def = m.to_def("c", "es");
+    let patch = |v: Value| def.validate_patch(v.as_object().expect("obj"));
+    assert_eq!(patch(json!({"msg": "uno\ndos\tx\u{7}"})).expect("ok")["msg"], json!("uno\ndos\tx"), "saltos y tabuladores sí; otros controles no");
+    assert_eq!(patch(json!({"one": "a\nb"})).expect("ok")["one"], json!("ab"), "una línea: sin saltos");
+    match patch(json!({"one": "largo"})) {
+        Err(AppError::Coded { code, .. }) => assert_eq!(code, "overlayConfig.tooLong"),
+        other => panic!("se esperaba un error, no un recorte: {other:?}"),
+    }
+    // Lo ya guardado que no cabe (el overlay bajó su límite) se recorta en vez de romper el overlay.
+    assert_eq!(def.merged(json!({"one": "largo"}).as_object().expect("obj"))["one"], json!("lar"));
+}
+
+#[test]
+fn list_settings() {
+    let m = manifest(json!({"sdk": 2, "name": "x", "settings": [
+        {"key": "words", "kind": "list", "default": ["hola", "adiós"], "maxItems": 3, "maxLen": 5},
+        {"key": "free", "kind": "list"}
+    ]}))
+    .expect("ok");
+    assert_eq!(m.settings[0].kind, SettingKind::List { default: vec!["hola".into(), "adiós".into()], max_items: Some(3), max_len: Some(5) });
+    let def = m.to_def("c", "es");
+    assert_eq!(def.defaults()["words"], json!(["hola", "adiós"]));
+    assert_eq!(def.defaults()["free"], json!([]));
+    let patch = |v: Value| def.validate_patch(v.as_object().expect("obj"));
+    assert_eq!(patch(json!({"words": ["a", "  ", "b"]})).expect("ok")["words"], json!(["a", "b"]), "los vacíos se quitan");
+    assert!(patch(json!({"words": ["a", "b", "c", "d"]})).is_err(), "más de maxItems");
+    assert!(patch(json!({"words": ["larguísimo"]})).is_err(), "más de maxLen");
+    assert!(patch(json!({"words": "no es lista"})).is_err());
+    assert!(patch(json!({"words": [1]})).is_err());
+    let many: Vec<String> = (0..10_000).map(|i| format!("w{i}")).collect();
+    assert_eq!(patch(json!({"free": many})).expect("sin tope")["free"].as_array().map(Vec::len), Some(10_000));
+    for bad in [
+        json!({"key": "a", "kind": "list", "default": "x"}),
+        json!({"key": "a", "kind": "list", "default": [""]}),
+        json!({"key": "a", "kind": "list", "default": ["a\nb"]}),
+        json!({"key": "a", "kind": "list", "default": ["a", "b"], "maxItems": 1}),
+        json!({"key": "a", "kind": "list", "maxItems": 0}),
+        json!({"key": "a", "kind": "list", "options": ["x"]}),
+    ] {
+        assert!(manifest(json!({"sdk": 2, "name": "x", "settings": [bad.clone()]})).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn file_settings() {
+    let m = manifest(json!({"sdk": 2, "name": "x", "settings": [
+        {"key": "logo", "kind": "file"},
+        {"key": "sound", "kind": "file", "accept": "audio"}
+    ]}))
+    .expect("ok");
+    assert_eq!(m.settings[0].kind, SettingKind::File { accept: "image".into() }, "imagen por defecto");
+    assert_eq!(m.file_keys().collect::<Vec<_>>(), ["logo", "sound"]);
+    let def = m.to_def("c", "es");
+    assert_eq!(def.defaults()["logo"], json!(""));
+    let patch = |v: Value| def.validate_patch(v.as_object().expect("obj"));
+    let png = format!("{}.png", "0".repeat(32));
+    assert_eq!(patch(json!({"logo": png})).expect("ok")["logo"], json!(png));
+    assert_eq!(patch(json!({"logo": ""})).expect("ok")["logo"], json!(""));
+    for bad in ["../x.png", "C:/x.png", "logo.png", &format!("{}.mp3", "0".repeat(32)), &format!("{}.png", "Z".repeat(32))] {
+        assert!(patch(json!({"logo": bad})).is_err(), "{bad}");
+    }
+    for bad in [
+        json!({"key": "a", "kind": "file", "accept": "exe"}),
+        json!({"key": "a", "kind": "file", "default": "x.png"}),
+        json!({"key": "a", "kind": "file", "maxLen": 3}),
+    ] {
+        assert!(manifest(json!({"sdk": 2, "name": "x", "settings": [bad.clone()]})).is_err(), "{bad}");
+    }
+    let field = serde_json::to_value(def.field("sound").expect("campo")).expect("json");
+    assert_eq!(field["accept"], json!("audio"));
+    assert!(field["extensions"].as_array().expect("lista").contains(&json!("mp3")));
 }
 
 #[test]
@@ -137,8 +266,8 @@ fn only_public_channels_and_known_events() {
 #[test]
 fn settings_are_strictly_validated() {
     let one = |s: Value| manifest(json!({"sdk": 1, "name": "x", "settings": [s]}));
-    // Claves.
-    for key in ["", "1abc", "con espacio", "a-b", "ñ", &"k".repeat(41)] {
+    // Claves: son identificadores (la forma importa; la longitud no).
+    for key in ["", "1abc", "con espacio", "a-b", "ñ"] {
         assert!(one(json!({"key": key, "kind": "bool"})).is_err(), "{key}");
     }
     // Tipo desconocido o campos que no le corresponden.
@@ -162,11 +291,8 @@ fn settings_are_strictly_validated() {
     assert!(one(json!({"key": "a", "kind": "select", "options": []})).is_err());
     assert!(one(json!({"key": "a", "kind": "select", "options": ["x", "x"]})).is_err());
     assert!(one(json!({"key": "a", "kind": "select", "options": ["x"], "default": "y"})).is_err());
-    let many: Vec<String> = (0..51).map(|i| format!("o{i}")).collect();
-    assert!(one(json!({"key": "a", "kind": "select", "options": many})).is_err());
     // Texto.
     assert!(one(json!({"key": "a", "kind": "text", "maxLen": 0})).is_err());
-    assert!(one(json!({"key": "a", "kind": "text", "maxLen": 501})).is_err());
     assert!(one(json!({"key": "a", "kind": "text", "maxLen": 3, "default": "largo"})).is_err());
     assert!(one(json!({"key": "a", "kind": "text", "default": "dos\nlíneas"})).is_err());
     // Etiquetas.
@@ -179,11 +305,9 @@ fn settings_are_strictly_validated() {
 }
 
 #[test]
-fn settings_limits_and_duplicates() {
+fn duplicated_settings_are_rejected() {
     let dup = json!({"sdk": 1, "name": "x", "settings": [{"key": "a", "kind": "bool"}, {"key": "a", "kind": "text"}]});
     assert!(code(manifest(dup)).1.contains("repetido"));
-    let many: Vec<Value> = (0..=MAX_SETTINGS).map(|i| json!({"key": format!("k{i}"), "kind": "bool"})).collect();
-    assert!(manifest(json!({"sdk": 1, "name": "x", "settings": many})).is_err());
 }
 
 #[test]
@@ -213,7 +337,7 @@ fn html_without_manifest_uses_its_title_or_a_default_name() {
     assert_eq!(m.name, "Mi árbol & luces");
     assert_eq!(m.subscribe, Subscribe::default());
     assert_eq!(from_html("<html><body>hola</body></html>").expect("ok").name, "Overlay");
-    assert_eq!(from_html(&format!("<title>{}</title>", "x".repeat(100))).expect("ok").name, "Overlay", "un título demasiado largo no se usa");
+    assert_eq!(from_html(&format!("<title>{}</title>", "x".repeat(500))).expect("ok").name.len(), 500, "un título largo se usa entero");
 }
 
 #[test]

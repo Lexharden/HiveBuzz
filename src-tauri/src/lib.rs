@@ -21,6 +21,7 @@ pub mod connections;
 pub mod counters;
 pub mod custom_overlays;
 pub mod db;
+pub mod disk;
 pub mod error;
 pub mod events;
 pub mod executors;
@@ -203,6 +204,8 @@ pub fn run() {
             commands_custom::open_custom_overlay_folder,
             commands_custom::list_overlay_templates,
             commands_custom::create_custom_overlay_from_template,
+            commands_custom::cancel_custom_overlay_jobs,
+            commands_custom::add_custom_overlay_asset,
             commands::set_server_port,
             commands::https_status,
             commands::list_fonts,

@@ -505,11 +505,24 @@ async fn imported_custom_overlays_travel_with_files_config_and_state_but_linked_
     src.db.set_custom_overlay_state(CUSTOM_A, Some(r#"{"balls":["ana"]}"#)).await.unwrap();
     src.db.insert_custom_overlay(&custom_row(CUSTOM_LINKED, "cd", Source::Linked, Some("C:/mis-overlays/x"))).await.unwrap();
     src.db.set_overlay_config(CUSTOM_LINKED, r#"{"n":2}"#).await.unwrap();
+    // Sus datos: lo que guardó la página y el archivo de un ajuste (más basura que no debe viajar).
+    let asset = format!("{}.png", "a".repeat(32));
+    let data = src.path(&format!("custom-overlays-data/{CUSTOM_A}"));
+    std::fs::create_dir_all(data.join("files")).unwrap();
+    std::fs::create_dir_all(data.join("assets")).unwrap();
+    std::fs::write(data.join("files/partida.json"), br#"{"nivel":3}"#).unwrap();
+    std::fs::write(data.join("assets").join(&asset), b"LOGO").unwrap();
+    std::fs::write(data.join("assets/virus.exe"), b"MZ").unwrap();
 
     let file = src.path("backup.zip");
     let summary = export(&src.db, src.dir.path(), &file, "0.1.0", 1).await.unwrap();
     assert_eq!((summary.custom_overlays, summary.overlays), (1, 2), "alerts + el importado");
     assert!(summary.skipped.iter().any(|s| s.contains("carpeta vinculada")), "{:?}", summary.skipped);
+    // El estado va en su propia entrada, no dentro de la configuración.
+    let (bundle, _) = inspect(&file).unwrap();
+    let c = &bundle.custom_overlays[0];
+    assert!(c.state_file);
+    assert_eq!(c.data_files, [format!("assets/{asset}"), "files/partida.json".to_string()]);
 
     // Destino con su propio overlay vinculado: la restauración no lo toca.
     let dst = Install::new().await;
@@ -525,6 +538,10 @@ async fn imported_custom_overlays_travel_with_files_config_and_state_but_linked_
     assert_eq!(std::fs::read(dst.path(&format!("custom-overlays/{CUSTOM_A}/img/esfera.png"))).unwrap(), b"PNG");
     assert_eq!(dst.db.get_overlay_config(CUSTOM_A).await.unwrap().as_deref(), Some(r#"{"n":7}"#));
     assert_eq!(dst.db.get_custom_overlay_state(CUSTOM_A).await.unwrap().as_deref(), Some(r#"{"balls":["ana"]}"#));
+    let restored = dst.path(&format!("custom-overlays-data/{CUSTOM_A}"));
+    assert_eq!(std::fs::read(restored.join("files/partida.json")).unwrap(), br#"{"nivel":3}"#);
+    assert_eq!(std::fs::read(restored.join("assets").join(&asset)).unwrap(), b"LOGO");
+    assert!(!restored.join("assets/virus.exe").exists());
     let linked = dst.db.get_custom_overlay(CUSTOM_LINKED).await.unwrap().unwrap();
     assert_eq!(linked.path.as_deref(), Some("D:/otro"));
     assert_eq!(dst.db.get_overlay_config(CUSTOM_LINKED).await.unwrap().as_deref(), Some(r#"{"n":5}"#));

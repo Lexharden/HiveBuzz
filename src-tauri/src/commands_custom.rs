@@ -1,15 +1,50 @@
 //! Comandos de Tauri de los overlays personalizados.
 
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::app::AppState;
 use crate::custom_overlays::package::{Inspected, SourceKind, HTML_EXT, PACKAGE_EXT};
 use crate::custom_overlays::service::{CustomOverlayInfo, TemplateInfo};
 use crate::error::{AppError, Result};
-use crate::overlay_config::schema::OverlayDef;
+use crate::overlay_config::schema::{file_extensions, OverlayDef};
 use crate::paths::{user_dir, user_file};
+
+/// Evento con el progreso de las copias largas (importar, exportar, plantillas, archivos de ajustes).
+pub const EVT_PROGRESS: &str = "custom-overlay-progress";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobProgress {
+    done: u64,
+    total: u64,
+    /// `false` en el último aviso: la copia terminó (bien, mal o cancelada).
+    active: bool,
+}
+
+/// Ejecuta `fut` avisando a la interfaz del progreso de las copias del servicio cada 200 ms.
+async fn with_progress<T>(app: &AppHandle, state: &AppState, fut: impl Future<Output = Result<T>>) -> Result<T> {
+    let custom = Arc::clone(&state.custom);
+    let emitter = app.clone();
+    let ticker = tauri::async_runtime::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(200));
+        loop {
+            tick.tick().await;
+            if let Some((done, total)) = custom.job_progress() {
+                let _ = emitter.emit(EVT_PROGRESS, JobProgress { done, total, active: true });
+            }
+        }
+    });
+    let result = fut.await;
+    ticker.abort();
+    let _ = app.emit(EVT_PROGRESS, JobProgress { done: 0, total: 0, active: false });
+    result
+}
 
 /// Un overlay personalizado con sus URLs.
 #[derive(Debug, Clone, Serialize)]
@@ -91,10 +126,23 @@ pub async fn inspect_custom_overlay(state: State<'_, AppState>, path: String) ->
 }
 
 #[tauri::command]
-pub async fn import_custom_overlay(state: State<'_, AppState>, path: String) -> Result<CustomOverlayView> {
+pub async fn import_custom_overlay(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<CustomOverlayView> {
     let path = user_file(&path, &import_exts())?;
-    let info = state.custom.import(path).await?;
+    let info = with_progress(&app, &state, state.custom.import(path)).await?;
     Ok(view(&state, info))
+}
+
+/// Cancela las copias en curso (no queda nada a medias).
+#[tauri::command(async)]
+pub fn cancel_custom_overlay_jobs(state: State<'_, AppState>) {
+    state.custom.cancel_jobs();
+}
+
+/// Copia el archivo elegido para un ajuste `file` a los datos del overlay. Devuelve el valor que hay que guardar.
+#[tauri::command]
+pub async fn add_custom_overlay_asset(app: AppHandle, state: State<'_, AppState>, id: String, key: String, path: String) -> Result<String> {
+    let path = user_file(&path, file_extensions("any").unwrap_or(&[]))?;
+    with_progress(&app, &state, state.custom.add_asset(&id, &key, path)).await
 }
 
 #[tauri::command]
@@ -132,9 +180,9 @@ pub async fn regenerate_custom_overlay_url(state: State<'_, AppState>, id: Strin
 }
 
 #[tauri::command]
-pub async fn export_custom_overlay(state: State<'_, AppState>, id: String, path: String) -> Result<InspectView> {
+pub async fn export_custom_overlay(app: AppHandle, state: State<'_, AppState>, id: String, path: String) -> Result<InspectView> {
     let path = user_file(&path, &["hbo"])?;
-    Ok(state.custom.export(&id, path).await?.into())
+    Ok(with_progress(&app, &state, state.custom.export(&id, path)).await?.into())
 }
 
 #[tauri::command]
@@ -152,8 +200,8 @@ pub async fn list_overlay_templates(state: State<'_, AppState>) -> Result<Vec<Te
 
 /// Crea un overlay desde una plantilla: tal cual (sin carpeta) o copiado en `folder` y vinculado para editarlo.
 #[tauri::command]
-pub async fn create_custom_overlay_from_template(state: State<'_, AppState>, template: String, folder: Option<String>) -> Result<CustomOverlayView> {
+pub async fn create_custom_overlay_from_template(app: AppHandle, state: State<'_, AppState>, template: String, folder: Option<String>) -> Result<CustomOverlayView> {
     let folder = folder.as_deref().map(user_dir).transpose()?;
-    let info = state.custom.create_from_template(&template, folder).await?;
+    let info = with_progress(&app, &state, state.custom.create_from_template(&template, folder)).await?;
     Ok(view(&state, info))
 }

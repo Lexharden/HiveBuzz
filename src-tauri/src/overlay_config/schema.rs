@@ -32,10 +32,62 @@ pub enum FieldKind {
     /// Lista cerrada: `(valor, clave de i18n)`.
     Select { default: Str, options: Vec<(Str, Str)> },
     Bool { default: bool },
-    Text { default: Str, max_len: usize },
+    /// Texto. Sin `max_len`, sin tope; `multiline` admite saltos de línea (y tabuladores).
+    #[serde(rename_all = "camelCase")]
+    Text {
+        default: Str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_len: Option<usize>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        multiline: bool,
+    },
     /// Familia tipográfica: una del sistema o una de la biblioteca de fuentes. El nombre solo admite letras, números,
     /// espacios y guiones (nunca CSS); si la fuente no existe en el equipo, el overlay usa la del sistema.
     Font { default: Str },
+    /// Lista de textos de una línea (palabras, mensajes, nombres…). Sin topes salvo los que declare el overlay.
+    #[serde(rename_all = "camelCase")]
+    List {
+        default: Vec<Str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_items: Option<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max_len: Option<usize>,
+    },
+    /// Archivo elegido por el usuario (imagen, sonido…): HiveBuzz lo copia a los datos del overlay y el valor es su
+    /// nombre interno ([`is_asset_name`]), o `""` si no hay ninguno.
+    File { accept: Str, extensions: &'static [&'static str] },
+}
+
+/// Tipos de archivo de un ajuste `file`: `(accept, extensiones)`. Todas están entre las que sirve el servidor de
+/// overlays personalizados.
+pub const FILE_ACCEPT: &[(&str, &[&str])] = &[
+    ("image", &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"]),
+    ("audio", &["mp3", "ogg", "wav", "m4a"]),
+    ("video", &["mp4", "webm"]),
+    ("font", &["woff", "woff2", "ttf", "otf"]),
+    (
+        "any",
+        &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "mp3", "ogg", "wav", "m4a", "mp4", "webm", "woff", "woff2", "ttf", "otf", "json", "txt", "glb"],
+    ),
+];
+
+/// Extensiones de un `accept` de [`FILE_ACCEPT`].
+pub fn file_extensions(accept: &str) -> Option<&'static [&'static str]> {
+    FILE_ACCEPT.iter().find(|(a, _)| *a == accept).map(|(_, e)| *e)
+}
+
+/// Nombre interno de un archivo de ajustes: 32 dígitos hexadecimales, punto y una extensión de `extensions`.
+/// Lo genera HiveBuzz al copiar el archivo: nunca es una ruta.
+pub fn is_asset_name(name: &str, extensions: &[&str]) -> bool {
+    name.split_once('.').is_some_and(|(stem, ext)| {
+        stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && extensions.contains(&ext)
+    })
+}
+
+/// Texto limpio: sin caracteres de control (salvo salto de línea y tabulador si es multilínea, con `\r\n` → `\n`).
+fn clean_text(s: &str, multiline: bool) -> String {
+    let s = if multiline { s.replace("\r\n", "\n") } else { s.to_string() };
+    s.chars().filter(|c| !c.is_control() || (multiline && matches!(c, '\n' | '\t'))).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,10 +119,44 @@ impl FieldDef {
             FieldKind::Color { default } | FieldKind::Select { default, .. } | FieldKind::Text { default, .. } | FieldKind::Font { default } => json!(default),
             FieldKind::Number { default, min, max, step } => number_value(*default, *min, *max, *step),
             FieldKind::Bool { default } => json!(default),
+            FieldKind::List { default, .. } => json!(default),
+            FieldKind::File { .. } => json!(""),
         }
     }
 
-    /// Comprueba (y normaliza) un valor propuesto. Los números se acotan al rango del campo.
+    /// Como [`Self::normalize`], pero un texto o una lista que no caben son un error en vez de recortarse: es lo que
+    /// escribe el usuario ahora y debe saber que no se guardó entero.
+    pub fn check(&self, v: &Value) -> Result<Value> {
+        let too_long = |max: usize| {
+            Err(AppError::coded("overlayConfig.tooLong", format!("«{}»: no puede pasar de {max} caracteres", self.key)).with("max", max.to_string()))
+        };
+        match &self.kind {
+            FieldKind::Text { max_len: Some(max), multiline, .. } => {
+                if let Some(s) = v.as_str() {
+                    if clean_text(s, *multiline).chars().count() > *max {
+                        return too_long(*max);
+                    }
+                }
+            }
+            FieldKind::List { max_items, max_len, .. } => {
+                if let Some(items) = v.as_array() {
+                    let kept: Vec<String> = items.iter().filter_map(Value::as_str).map(|s| clean_text(s, false)).filter(|s| !s.trim().is_empty()).collect();
+                    if let Some(max) = max_items.filter(|m| kept.len() > *m) {
+                        return Err(AppError::coded("overlayConfig.tooManyItems", format!("«{}»: no puede tener más de {max} elementos", self.key))
+                            .with("max", max.to_string()));
+                    }
+                    if let Some(max) = max_len.filter(|m| kept.iter().any(|s| s.chars().count() > *m)) {
+                        return too_long(max);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.normalize(v)
+    }
+
+    /// Comprueba (y normaliza) un valor propuesto. Los números se acotan al rango del campo; los textos y listas
+    /// guardados que ya no caben (el overlay bajó su límite) se recortan.
     pub fn normalize(&self, v: &Value) -> Result<Value> {
         let bad = |why: &str| Err(AppError::Invalid(format!("«{}»: {why}", self.key)));
         match &self.kind {
@@ -91,9 +177,28 @@ impl FieldDef {
                 _ => bad("nombre de fuente no válido"),
             },
             FieldKind::Bool { .. } => v.as_bool().map(|b| json!(b)).map_or_else(|| bad("debe ser verdadero o falso"), Ok),
-            FieldKind::Text { max_len, .. } => match v.as_str() {
-                Some(s) => Ok(json!(s.chars().filter(|c| !c.is_control()).take(*max_len).collect::<String>())),
+            FieldKind::Text { max_len, multiline, .. } => match v.as_str() {
+                Some(s) => Ok(json!(clean_text(s, *multiline).chars().take(max_len.unwrap_or(usize::MAX)).collect::<String>())),
                 None => bad("debe ser texto"),
+            },
+            FieldKind::List { max_items, max_len, .. } => match v.as_array() {
+                Some(items) => {
+                    let mut out = Vec::new();
+                    for item in items {
+                        let Some(s) = item.as_str() else { return bad("debe ser una lista de textos") };
+                        let s: String = clean_text(s, false).chars().take(max_len.unwrap_or(usize::MAX)).collect();
+                        if !s.trim().is_empty() {
+                            out.push(Value::String(s));
+                        }
+                    }
+                    out.truncate(max_items.unwrap_or(usize::MAX));
+                    Ok(Value::Array(out))
+                }
+                None => bad("debe ser una lista de textos"),
+            },
+            FieldKind::File { extensions, .. } => match v.as_str() {
+                Some(s) if s.is_empty() || is_asset_name(s, extensions) => Ok(json!(s)),
+                _ => bad("archivo no válido"),
             },
         }
     }
@@ -128,12 +233,23 @@ impl OverlayDef {
 
     /// Valida un parche: claves desconocidas o valores inválidos son un error (nada se aplica).
     pub fn validate_patch(&self, patch: &Map<String, Value>) -> Result<Map<String, Value>> {
+        self.patch_with(patch, FieldDef::check)
+    }
+
+    /// Como [`validate_patch`](Self::validate_patch) pero para valores ya guardados (perfiles, copias de seguridad):
+    /// un texto o una lista que se pasa de su límite (porque el overlay lo bajó después) se recorta en vez de
+    /// rechazar todo. Claves desconocidas y tipos incorrectos siguen siendo un error.
+    pub fn sanitize_stored(&self, patch: &Map<String, Value>) -> Result<Map<String, Value>> {
+        self.patch_with(patch, FieldDef::normalize)
+    }
+
+    fn patch_with(&self, patch: &Map<String, Value>, each: impl Fn(&FieldDef, &Value) -> Result<Value>) -> Result<Map<String, Value>> {
         let mut out = Map::new();
         for (k, v) in patch {
             let field = self
                 .field(k)
                 .ok_or_else(|| AppError::Invalid(format!("opción desconocida para este overlay: «{k}»")))?;
-            out.insert(k.clone(), field.normalize(v)?);
+            out.insert(k.clone(), each(field, v)?);
         }
         Ok(out)
     }
@@ -175,7 +291,7 @@ fn select(key: &'static str, label: &'static str, group: Group, default: &'stati
 }
 
 const fn text(key: &'static str, label: &'static str, group: Group, default: &'static str, max_len: usize) -> FieldDef {
-    field(key, label, group, FieldKind::Text { default: Cow::Borrowed(default), max_len })
+    field(key, label, group, FieldKind::Text { default: Cow::Borrowed(default), max_len: Some(max_len), multiline: false })
 }
 
 const fn font(key: &'static str, label: &'static str, group: Group, default: &'static str) -> FieldDef {
@@ -601,13 +717,24 @@ mod tests {
     }
 
     #[test]
-    fn text_is_trimmed_to_length_and_stripped_of_control_characters() {
+    fn text_over_its_length_is_an_error_when_typed_and_a_cut_when_stored() {
         let d = find("leaderboard").expect("lb");
         let long = "x".repeat(200);
-        let p = d.validate_patch(json!({"title": format!("Top\n{long}")}).as_object().expect("obj")).expect("ok");
-        let t = p["title"].as_str().expect("str");
-        assert_eq!(t.chars().count(), 60);
-        assert!(!t.contains('\n'));
+        // Lo que escribe el usuario: error (sabe que no se guardaría entero), no un recorte silencioso.
+        match d.validate_patch(json!({"title": format!("Top\n{long}")}).as_object().expect("obj")) {
+            Err(AppError::Coded { code, .. }) => assert_eq!(code, "overlayConfig.tooLong"),
+            other => panic!("se esperaba un error: {other:?}"),
+        }
+        let p = d.validate_patch(json!({"title": "Top\nhoy"}).as_object().expect("obj")).expect("ok");
+        assert_eq!(p["title"], json!("Tophoy"), "sin caracteres de control");
+        // Lo ya guardado que no cabe (p. ej. el límite bajó en una versión nueva) se recorta.
+        let m = d.merged(json!({"title": long}).as_object().expect("obj"));
+        assert_eq!(m["title"].as_str().expect("str").chars().count(), 60);
+        // Al aplicar un perfil o restaurar una copia, igual: se recorta en vez de rechazarlo todo.
+        let s = d.sanitize_stored(json!({"title": long}).as_object().expect("obj")).expect("se recorta");
+        assert_eq!(s["title"].as_str().expect("str").chars().count(), 60);
+        assert!(d.sanitize_stored(json!({"nope": 1}).as_object().expect("obj")).is_err(), "claves desconocidas, no");
+        assert!(d.sanitize_stored(json!({"title": 5}).as_object().expect("obj")).is_err(), "tipos incorrectos, no");
     }
 
     #[test]
