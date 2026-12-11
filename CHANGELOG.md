@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.8.0] - 2026-12-11
+
 ### Añadido
 - **Overlays personalizados sin límites**: ya no hay tope de archivos, tamaño, carpetas, ajustes, opciones ni longitud de los textos del manifiesto. La única guarda es el espacio en disco: HiveBuzz deja siempre 512 MB libres y avisa antes de empezar si algo no cabe.
 - **Progreso y cancelar** al importar, exportar o crear un overlay desde una plantilla: las copias grandes muestran cuánto llevan y se pueden cancelar sin dejar nada a medias.
