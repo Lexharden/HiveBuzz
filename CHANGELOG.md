@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Corregido
+- **Volver a una versión anterior ya no puede dejar la app sin arrancar**: en *Ajustes → Actualizaciones*, las versiones que no pueden abrir tus datos (anteriores a la última actualización de la base de datos, p. ej. la 0.6.x si ya usas la 0.7 o posterior) aparecen como *no compatible* y no se ofrece instalarlas. Antes se instalaban y HiveBuzz fallaba al abrirse.
+
 ## [0.8.0] - 2026-12-11
 
 ### Añadido

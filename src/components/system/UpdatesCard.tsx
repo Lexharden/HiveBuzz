@@ -82,7 +82,12 @@ export function UpdatesCard() {
                       <span className="text-sm font-semibold">v{r.version}</span>
                       {r.relation !== "unknown" && <span className={`rounded px-1.5 text-[10px] ${BADGE[r.relation]}`}>{t(`system.update.rel.${r.relation}`)}</span>}
                       {r.prerelease && <span className="rounded bg-sky-500/15 px-1.5 text-[10px] text-sky-300">{t("system.update.prerelease")}</span>}
-                      {!r.installable && <span className="rounded bg-zinc-700/50 px-1.5 text-[10px] text-zinc-400">{t("system.update.manualOnly")}</span>}
+                      {!r.compatible && r.relation !== "current" && (
+                        <span className="rounded bg-red-500/15 px-1.5 text-[10px] text-red-300" title={t("system.update.incompatibleHint")}>
+                          {t("system.update.incompatible")}
+                        </span>
+                      )}
+                      {r.compatible && !r.installable && <span className="rounded bg-zinc-700/50 px-1.5 text-[10px] text-zinc-400">{t("system.update.manualOnly")}</span>}
                     </div>
                     <div className="truncate text-xs text-zinc-500">
                       {r.name !== r.tag && r.name !== `v${r.version}` ? `${r.name} · ` : ""}
@@ -91,6 +96,7 @@ export function UpdatesCard() {
                   </div>
                   {r.notes.trim() && <Btn onClick={() => setOpen(open === r.tag ? null : r.tag)}>{t(open === r.tag ? "system.update.hideNotes" : "system.update.notes")}</Btn>}
                   {r.relation !== "current" &&
+                    r.compatible &&
                     (r.installable ? (
                       <Btn variant={r.relation === "newer" ? "primary" : "ghost"} busy={installing === r.tag} disabled={busy || active} onClick={() => install(r)}>
                         {installing === r.tag ? t("system.update.installing") : t("system.update.installThis")}

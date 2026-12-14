@@ -59,7 +59,7 @@ impl Db {
     /// así, si luego se vuelve a una versión vieja (o la migración sale mal), los datos no se pierden.
     /// Es un mejor esfuerzo: un fallo al copiar se registra y no impide arrancar.
     async fn backup_before_migrating(pool: &SqlitePool, path: &Path) {
-        let latest = sqlx::migrate!("./migrations").migrations.iter().map(|m| m.version).max().unwrap_or(0);
+        let latest = Self::latest_schema();
         let applied: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
             .fetch_one(pool)
             .await
@@ -74,6 +74,17 @@ impl Db {
             Ok(_) => tracing::info!(from = applied, to = latest, "copia de la base antes de migrar"),
             Err(e) => tracing::warn!(error = %e, "no se pudo copiar la base antes de migrar"),
         }
+    }
+
+    /// Esquema más nuevo que conoce este binario (la última migración embebida).
+    pub fn latest_schema() -> i64 {
+        sqlx::migrate!("./migrations").migrations.iter().map(|m| m.version).max().unwrap_or(0)
+    }
+
+    /// Esquema en el que está la base (la última migración aplicada).
+    pub async fn schema_version(&self) -> Result<i64> {
+        let v: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations").fetch_one(&self.pool).await?;
+        Ok(v.unwrap_or(0))
     }
 
     /// Base en memoria para tests (una sola conexión: cada conexión tendría su propia base).
@@ -143,6 +154,13 @@ mod migrate_tests {
             }
             other => panic!("error inesperado: {other}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_fresh_database_is_at_the_latest_schema() {
+        let db = Db::open_memory().await.expect("db");
+        assert_eq!(db.schema_version().await.expect("esquema"), Db::latest_schema());
+        assert!(Db::latest_schema() >= 13);
     }
 
     #[tokio::test]

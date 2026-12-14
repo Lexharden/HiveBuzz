@@ -1213,6 +1213,8 @@
       },
       "prerelease": "beta",
       "manualOnly": "manual download only",
+      "incompatible": "not compatible",
+      "incompatibleHint": "This version can't open your data: your database was already upgraded by a newer version. If you installed it, HiveBuzz wouldn't start.",
       "notes": "Notes",
       "hideNotes": "Hide",
       "installThis": "Install",
@@ -1807,6 +1809,9 @@
       "server": "Local server: {{detail}}"
     },
     "code": {
+      "update": {
+        "olderSchema": "v{{version}} can't open your data: a newer version of HiveBuzz upgraded it. You can go back at most to v{{since}}."
+      },
       "db": {
         "newerThanApp": "The database was created by a newer version of HiveBuzz (schema {{schema}}) and this program (v{{version}}) only knows up to {{known}}. Close this copy and open the latest version: there may be two installations (check \"Installed apps\" and your shortcuts)."
       },

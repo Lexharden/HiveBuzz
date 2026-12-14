@@ -87,6 +87,8 @@ export interface ReleaseInfo {
   installable: boolean;
   url: string;
   relation: "newer" | "current" | "older" | "unknown";
+  /** Puede abrir la base de datos actual. Si no (una versión anterior a la última migración), no se ofrece instalarla. */
+  compatible: boolean;
 }
 
 export interface UpdateProgress {
