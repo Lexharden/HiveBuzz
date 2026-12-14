@@ -94,6 +94,8 @@ const MAIN_WINDOW: &str = "main";
 const OVERLAY_HISTORY: usize = 80;
 /// Tiempo máximo para guardar el estado pendiente al cerrar la app.
 const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(3);
+/// Tope para detener el sidecar: su cierre propio, matarlo si no cierra y la confirmación del sistema, con margen.
+const SIDECAR_STOP_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct AppState {
     /// Conexión de TikTok. Todas están en `connections`.
@@ -578,12 +580,31 @@ impl AppState {
         })
     }
 
-    /// Cierre ordenado: guarda el estado pendiente y detiene audio, cola y sidecar.
+    /// Cierre ordenado: guarda el estado pendiente y detiene audio, cola y sidecar. Espera (con tope) a que el
+    /// proceso del sidecar haya terminado, para no dejarlo vivo tras salir.
     pub fn shutdown(&self) {
         self.audio.stop_all();
         self.queue.shutdown();
-        self.sidecar.shutdown();
-        tauri::async_runtime::block_on(self.persist());
+        tauri::async_runtime::block_on(async {
+            let (stopped, ()) = tokio::join!(self.sidecar.shutdown_and_wait(SIDECAR_STOP_TIMEOUT), self.persist());
+            if !stopped {
+                tracing::warn!("el sidecar no terminó a tiempo al cerrar");
+            }
+        });
+    }
+
+    /// Antes de instalar una actualización: guarda el estado y detiene el sidecar, esperando a que su proceso termine
+    /// (el instalador tiene que poder sobrescribir su ejecutable). Si la instalación falla, [`Self::update_failed`].
+    pub async fn prepare_update(&self) {
+        let (stopped, ()) = tokio::join!(self.sidecar.suspend(SIDECAR_STOP_TIMEOUT), self.persist());
+        if !stopped {
+            tracing::warn!("el sidecar no terminó a tiempo antes de instalar la actualización");
+        }
+    }
+
+    /// La instalación no siguió adelante: la app sigue abierta, así que el sidecar vuelve (y con él la conexión).
+    pub fn update_failed(&self) {
+        self.sidecar.resume();
     }
 
     /// Vuelca a SQLite lo que vive en memoria (metas, timers, puntos, estadísticas, donaciones).

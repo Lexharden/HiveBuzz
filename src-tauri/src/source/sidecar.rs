@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::protocol::{LogLevel, SidecarCommand, SidecarMessage};
@@ -56,10 +56,20 @@ pub fn backoff_delay(attempt: u32, base: Duration, max: Duration, jitter: f64) -
     exp.min(max).mul_f64(0.5 + 0.5 * jitter.clamp(0.0, 1.0))
 }
 
+/// Tiempo que se le da al sidecar para cerrar por sí mismo tras el comando `shutdown` antes de matarlo.
+pub const STOP_GRACE: Duration = Duration::from_secs(2);
+/// Tras matarlo, cuánto se espera a que el sistema confirme que el proceso terminó.
+const KILL_WAIT: Duration = Duration::from_secs(1);
+
 enum Control {
     Connect(ConnectTarget),
     Disconnect,
-    Shutdown,
+    /// Detener el proceso y terminar el supervisor. Se avisa por el canal cuando el proceso ya no existe.
+    Shutdown(Option<oneshot::Sender<()>>),
+    /// Detener el proceso sin olvidar la conexión pedida y esperar a `Resume` (p. ej. mientras se instala una
+    /// actualización, que necesita sobrescribir el ejecutable del sidecar). Se avisa cuando el proceso ya no existe.
+    Suspend(oneshot::Sender<()>),
+    Resume,
 }
 
 /// `LiveSource` respaldada por el sidecar.
@@ -86,9 +96,34 @@ impl SidecarSource {
         Self { ctl }
     }
 
-    /// Detiene el sidecar y el supervisor.
+    /// Pide detener el sidecar y el supervisor, sin esperar.
     pub fn shutdown(&self) {
-        let _ = self.ctl.send(Control::Shutdown);
+        let _ = self.ctl.send(Control::Shutdown(None));
+    }
+
+    /// Detiene el sidecar y el supervisor y espera (como mucho `timeout`) a que el proceso haya terminado.
+    /// Devuelve `false` si se agotó el tiempo.
+    pub async fn shutdown_and_wait(&self, timeout: Duration) -> bool {
+        let (tx, rx) = oneshot::channel();
+        if self.ctl.send(Control::Shutdown(Some(tx))).is_err() {
+            return true; // El supervisor ya no existe: tampoco el proceso.
+        }
+        tokio::time::timeout(timeout, rx).await.is_ok()
+    }
+
+    /// Detiene el proceso del sidecar (recordando la conexión pedida) y espera, como mucho `timeout`, a que haya
+    /// terminado. Se vuelve a lanzar con [`Self::resume`]. Devuelve `false` si se agotó el tiempo.
+    pub async fn suspend(&self, timeout: Duration) -> bool {
+        let (tx, rx) = oneshot::channel();
+        if self.ctl.send(Control::Suspend(tx)).is_err() {
+            return true;
+        }
+        tokio::time::timeout(timeout, rx).await.is_ok()
+    }
+
+    /// Vuelve a lanzar el sidecar tras [`Self::suspend`] y restaura la conexión pedida. Sin suspender, no hace nada.
+    pub fn resume(&self) {
+        let _ = self.ctl.send(Control::Resume);
     }
 
     fn send(&self, c: Control) -> Result<()> {
@@ -111,7 +146,14 @@ impl LiveSource for SidecarSource {
 
 enum SessionEnd {
     Shutdown,
+    Suspended,
     Died(Option<i32>),
+}
+
+/// Qué hacer cuando el supervisor sale de una espera.
+enum Next {
+    Spawn,
+    Terminate,
 }
 
 struct Supervisor<S> {
@@ -132,6 +174,10 @@ impl<S: Spawner> Supervisor<S> {
                     let end = self.session(proc, &mut ctl).await;
                     match end {
                         SessionEnd::Shutdown => return,
+                        SessionEnd::Suspended => match self.suspended(&mut ctl).await {
+                            Next::Spawn => continue,
+                            Next::Terminate => return,
+                        },
                         SessionEnd::Died(code) => {
                             if started.elapsed() >= self.cfg.healthy_after {
                                 self.attempt = 0;
@@ -168,27 +214,68 @@ impl<S: Spawner> Supervisor<S> {
                 }))
                 .await;
             }
-            if self.wait(delay, &mut ctl).await {
+            if let Next::Terminate = self.wait(delay, &mut ctl).await {
                 return;
             }
         }
     }
 
-    /// Espera `delay` atendiendo comandos. Devuelve `true` si hay que terminar.
-    async fn wait(&mut self, delay: Duration, ctl: &mut mpsc::UnboundedReceiver<Control>) -> bool {
+    /// Espera `delay` (sin proceso) atendiendo comandos.
+    async fn wait(&mut self, delay: Duration, ctl: &mut mpsc::UnboundedReceiver<Control>) -> Next {
         let sleep = tokio::time::sleep(delay);
         tokio::pin!(sleep);
         loop {
             tokio::select! {
-                () = &mut sleep => return false,
+                () = &mut sleep => return Next::Spawn,
                 c = ctl.recv() => match c {
-                    None | Some(Control::Shutdown) => return true,
+                    None => return Next::Terminate,
+                    Some(Control::Shutdown(ack)) => {
+                        // No hay proceso que esperar.
+                        if let Some(ack) = ack {
+                            let _ = ack.send(());
+                        }
+                        return Next::Terminate;
+                    }
+                    Some(Control::Suspend(ack)) => {
+                        let _ = ack.send(());
+                        return self.suspended(ctl).await;
+                    }
+                    Some(Control::Resume) => {}
                     Some(Control::Connect(t)) => self.desired = Some(t),
                     Some(Control::Disconnect) => {
                         self.desired = None;
                         self.emit(SourceMessage::Status(StatusUpdate::new(ConnectionState::Disconnected))).await;
                     }
                 },
+            }
+        }
+    }
+
+    /// Suspendido (sin proceso) hasta `Resume`; la conexión pedida se sigue actualizando.
+    async fn suspended(&mut self, ctl: &mut mpsc::UnboundedReceiver<Control>) -> Next {
+        tracing::info!("sidecar suspendido");
+        loop {
+            match ctl.recv().await {
+                None => return Next::Terminate,
+                Some(Control::Shutdown(ack)) => {
+                    if let Some(ack) = ack {
+                        let _ = ack.send(());
+                    }
+                    return Next::Terminate;
+                }
+                Some(Control::Resume) => {
+                    tracing::info!("sidecar reanudado");
+                    self.attempt = 0;
+                    return Next::Spawn;
+                }
+                Some(Control::Suspend(ack)) => {
+                    let _ = ack.send(());
+                }
+                Some(Control::Connect(t)) => self.desired = Some(t),
+                Some(Control::Disconnect) => {
+                    self.desired = None;
+                    self.emit(SourceMessage::Status(StatusUpdate::new(ConnectionState::Disconnected))).await;
+                }
             }
         }
     }
@@ -202,11 +289,31 @@ impl<S: Spawner> Supervisor<S> {
         loop {
             tokio::select! {
                 c = ctl.recv() => match c {
-                    None | Some(Control::Shutdown) => {
-                        send_cmd(&proc.stdin, &SidecarCommand::Shutdown).await;
-                        (proc.kill)();
+                    None => {
+                        stop_process(proc, STOP_GRACE).await;
                         return SessionEnd::Shutdown;
                     }
+                    Some(Control::Shutdown(ack)) => {
+                        stop_process(proc, STOP_GRACE).await;
+                        if let Some(ack) = ack {
+                            let _ = ack.send(());
+                        }
+                        return SessionEnd::Shutdown;
+                    }
+                    Some(Control::Suspend(ack)) => {
+                        stop_process(proc, STOP_GRACE).await;
+                        let _ = ack.send(());
+                        // La conexión se cae mientras tanto: que la UI no siga viéndola como activa.
+                        if self.desired.is_some() {
+                            self.emit(SourceMessage::Status(StatusUpdate {
+                                detail: Some("sidecar detenido para instalar una actualización".into()),
+                                ..StatusUpdate::new(ConnectionState::Reconnecting)
+                            }))
+                            .await;
+                        }
+                        return SessionEnd::Suspended;
+                    }
+                    Some(Control::Resume) => {}
                     Some(Control::Connect(t)) => {
                         self.desired = Some(t);
                         if ready {
@@ -293,6 +400,33 @@ impl<S: Spawner> Supervisor<S> {
         // Si nadie escucha, se descarta: la app se está cerrando.
         let _ = self.out.send(msg).await;
     }
+}
+
+/// Pide al proceso que cierre; si en `grace` no ha terminado, lo mata. Vuelve cuando el sistema confirma que el
+/// proceso terminó (o tras [`KILL_WAIT`] si ni eso llega): a partir de ahí su ejecutable ya no está en uso.
+async fn stop_process(mut proc: ProcessHandle, grace: Duration) {
+    send_cmd(&proc.stdin, &SidecarCommand::Shutdown).await;
+    if wait_exit(&mut proc.output, grace).await {
+        return;
+    }
+    tracing::warn!(?grace, "el sidecar no cerró a tiempo; se mata el proceso");
+    (proc.kill)();
+    if !wait_exit(&mut proc.output, KILL_WAIT).await {
+        tracing::warn!("no llegó la confirmación de que el sidecar terminó");
+    }
+}
+
+/// Espera (como mucho `limit`) a que el proceso termine, descartando lo que escriba mientras tanto.
+async fn wait_exit(output: &mut mpsc::Receiver<ProcessOutput>, limit: Duration) -> bool {
+    let exited = async {
+        loop {
+            match output.recv().await {
+                Some(ProcessOutput::Exited(_)) | None => return,
+                Some(_) => {}
+            }
+        }
+    };
+    tokio::time::timeout(limit, exited).await.is_ok()
 }
 
 async fn send_cmd(stdin: &mpsc::Sender<String>, cmd: &SidecarCommand) {
@@ -547,8 +681,86 @@ mod tests {
         p.say(r#"{"kind":"ready"}"#).await;
         h.source.shutdown();
         assert_eq!(p.next_cmd().await, "{\"cmd\":\"shutdown\"}\n");
-        // Deja que el supervisor termine.
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        // Primero tiene margen para cerrar solo; como no cierra, pasado ese margen se mata.
+        tokio::time::sleep(STOP_GRACE / 2).await;
+        assert!(!p.killed.load(Ordering::SeqCst), "no se mata antes de darle tiempo");
+        tokio::time::sleep(STOP_GRACE).await;
         assert!(p.killed.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_and_wait_returns_once_the_process_has_exited_without_killing_it() {
+        let (handle, mut p) = fake();
+        let h = harness(vec![Ok(handle)]);
+        p.say(r#"{"kind":"ready"}"#).await;
+        let source = Arc::clone(&h.source);
+        let waiting = tokio::spawn(async move { source.shutdown_and_wait(Duration::from_secs(10)).await });
+        assert_eq!(p.next_cmd().await, "{\"cmd\":\"shutdown\"}\n");
+        assert!(!waiting.is_finished(), "no vuelve mientras el proceso sigue vivo");
+        p.die(0).await;
+        assert!(waiting.await.expect("tarea"));
+        assert!(!p.killed.load(Ordering::SeqCst), "cerró solo: no hacía falta matarlo");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_and_wait_kills_a_process_that_does_not_close() {
+        let (handle, mut p) = fake();
+        let h = harness(vec![Ok(handle)]);
+        p.say(r#"{"kind":"ready"}"#).await;
+        // Nunca confirma la salida: se mata tras el margen y se vuelve tras la espera de la confirmación.
+        assert!(h.source.shutdown_and_wait(Duration::from_secs(10)).await);
+        assert_eq!(p.next_cmd().await, "{\"cmd\":\"shutdown\"}\n");
+        assert!(p.killed.load(Ordering::SeqCst));
+        // Y el supervisor terminó: ya no acepta conexiones.
+        assert!(h.source.connect(target("ana")).await.is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn suspend_stops_the_process_and_resume_restores_the_connection() {
+        let (h1, mut p1) = fake();
+        let (h2, mut p2) = fake();
+        let mut h = harness(vec![Ok(h1), Ok(h2)]);
+        h.source.connect(target("ana")).await.expect("connect");
+        p1.say(r#"{"kind":"ready"}"#).await;
+        assert_eq!(p1.next_cmd().await, CONNECT_ANA);
+
+        let source = Arc::clone(&h.source);
+        let waiting = tokio::spawn(async move { source.suspend(Duration::from_secs(10)).await });
+        assert_eq!(p1.next_cmd().await, "{\"cmd\":\"shutdown\"}\n");
+        p1.die(0).await;
+        assert!(waiting.await.expect("tarea"), "vuelve cuando el proceso ya no existe");
+        match h.out.recv().await {
+            Some(SourceMessage::Status(s)) => assert_eq!(s.state, ConnectionState::Reconnecting),
+            other => panic!("se esperaba Status, llegó {other:?}"),
+        }
+
+        // Suspendido: no se relanza solo, por mucho que pase el tiempo.
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        assert_eq!(*h.spawns.lock().expect("lock"), 1);
+
+        h.source.resume();
+        p2.say(r#"{"kind":"ready"}"#).await;
+        assert_eq!(p2.next_cmd().await, CONNECT_ANA, "se restaura la conexión que había");
+        assert_eq!(*h.spawns.lock().expect("lock"), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn suspend_without_a_running_process_answers_at_once_and_resume_without_suspend_does_nothing() {
+        let (good, mut p) = fake();
+        // El primer lanzamiento falla: el supervisor queda esperando para reintentar, sin proceso.
+        let h = harness(vec![Err(AppError::Sidecar("a".into())), Ok(good)]);
+        tokio::task::yield_now().await;
+        assert!(h.source.suspend(Duration::from_millis(1)).await);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        assert_eq!(*h.spawns.lock().expect("lock"), 1, "suspendido no reintenta");
+        h.source.resume();
+        p.say(r#"{"kind":"ready"}"#).await;
+        h.source.connect(target("ana")).await.expect("connect");
+        assert_eq!(p.next_cmd().await, CONNECT_ANA);
+        // Reanudar sin estar suspendido no cambia nada.
+        h.source.resume();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(*h.spawns.lock().expect("lock"), 2);
+        assert!(!p.killed.load(Ordering::SeqCst));
     }
 }

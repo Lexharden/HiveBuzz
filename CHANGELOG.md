@@ -6,6 +6,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Corregido
 - **Volver a una versión anterior ya no puede dejar la app sin arrancar**: en *Ajustes → Actualizaciones*, las versiones que no pueden abrir tus datos (anteriores a la última actualización de la base de datos, p. ej. la 0.6.x si ya usas la 0.7 o posterior) aparecen como *no compatible* y no se ofrece instalarlas. Antes se instalaban y HiveBuzz fallaba al abrirse.
+- **Actualizar ya no choca con el conector de TikTok**: antes de instalar, HiveBuzz detiene el conector y espera a que termine, para que el instalador pueda sustituirlo sin el error de «archivo en uso». Si la instalación no sigue adelante, el conector vuelve solo y recupera la conexión. Al cerrar la app también se espera a que termine (como mucho unos segundos) en lugar de dejarlo cerrándose por su cuenta.
 
 ## [0.8.0] - 2026-12-11
 

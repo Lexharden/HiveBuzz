@@ -187,8 +187,12 @@ pub async fn prepare_release(app: AppHandle, state: State<'_, AppState>, tag: St
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
-    // En Windows el instalador cierra el proceso sin pasar por `RunEvent::Exit`: se guarda antes.
-    updater::install(&app, &state.pending_update, state.persist()).await
+    // En Windows el instalador cierra el proceso sin pasar por `RunEvent::Exit`: se guarda antes y se detiene el
+    // sidecar (si siguiera vivo, el instalador no podría sobrescribir su ejecutable).
+    let result = updater::install(&app, &state.pending_update, state.prepare_update()).await;
+    // Si se llega aquí, no se instaló (con éxito la app se cierra o reinicia): el sidecar vuelve, si se había detenido.
+    state.update_failed();
+    result
 }
 
 // ---- Temas de overlay ----
