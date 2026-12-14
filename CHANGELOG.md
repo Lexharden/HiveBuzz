@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.9.0] - 2026-12-14
+
 ### Añadido
 - **Overlays en 3D**: nueva plantilla **Lluvia de regalos 3D**, hecha con three.js (incluido en la plantilla): cada regalo hace caer piezas 3D que rebotan, con tu propio modelo `.glb` o un hexágono de miel. Los ajustes de tipo archivo aceptan modelos (`"accept": "model"`).
 - Los overlays personalizados admiten archivos `.wasm`, `.ktx2` y `.hdr`, y pueden ejecutar su propio WebAssembly: funcionan los modelos comprimidos con Draco o meshopt, las texturas KTX2 y los mapas de entorno HDR.
