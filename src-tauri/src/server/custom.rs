@@ -56,8 +56,9 @@ pub const ASSETS_DIR: &str = "assets";
 const PROTOCOL_VERSION: u8 = 1;
 const SDK_VERSION: u8 = 2;
 
-/// Política de contenido de todo lo que sirve este servidor: nada de fuera salvo los avatares.
-pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; \
+/// Política de contenido de todo lo que sirve este servidor: nada de fuera salvo los avatares. `'wasm-unsafe-eval'`
+/// deja compilar WebAssembly del propio overlay (decodificadores de modelos 3D) sin abrir `eval` de JavaScript.
+pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data: blob: https://*.tiktokcdn.com https://*.tiktokcdn-us.com https://*.tiktokcdn-eu.com \
     https://*.ibyteimg.com https://*.byteimg.com https://static-cdn.jtvnw.net; \
     media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; \

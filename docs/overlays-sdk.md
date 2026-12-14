@@ -44,7 +44,7 @@ y shares; una pizarra con los últimos 5 mensajes del chat que contengan «!salu
 
 | Síntoma | Causa probable | Qué pedirle |
 |---|---|---|
-| La página sale en blanco | Usa una librería o fuente de internet (CDN, Google Fonts, GSAP) | «El overlay no tiene internet: quita las librerías externas y hazlo con CSS/JS dentro del archivo». |
+| La página sale en blanco | Usa una librería o fuente de internet (CDN, Google Fonts, GSAP) | «El overlay no tiene internet: quita las librerías externas y hazlo con CSS/JS dentro del archivo». Para 3D, parte de la plantilla *Lluvia de regalos 3D*, que ya trae three.js. |
 | Punto amarillo, «manifiesto no válido» | Un ajuste mal formado (p. ej. `default` fuera de `min`/`max`) | Pégale el error tal cual. |
 | Repite las animaciones al recargar OBS | No mira `replay` | «Ignora los eventos con `replay = true`». |
 | Pierde lo acumulado al recargar | No usa el estado | «Guarda los datos con `HB.state.set` y recupéralos en `onState`». |
@@ -63,10 +63,32 @@ mi-overlay/
 Un **`.hbo`** es esa carpeta comprimida en zip (con o sin una carpeta raíz). *Exportar .hbo* lo genera.
 
 Archivos permitidos: `html htm js mjs ts css json txt md`, imágenes `png jpg jpeg gif webp svg avif ico`, audio y
-vídeo `mp3 ogg wav m4a mp4 webm`, fuentes `woff woff2 ttf otf` y modelos 3D `glb gltf bin`. **No hay límite** de
+vídeo `mp3 ogg wav m4a mp4 webm`, fuentes `woff woff2 ttf otf`, 3D `glb gltf bin ktx2 hdr` y WebAssembly `wasm`. **No hay límite** de
 archivos, de tamaño ni de carpetas: la única guarda es el espacio en disco (HiveBuzz deja siempre 512 MB libres y avisa
 antes de empezar si un paquete no cabe). Las copias largas muestran el progreso y se pueden cancelar sin dejar nada a
 medias. Los archivos ocultos, `__MACOSX`, `Thumbs.db` y `desktop.ini` se ignoran.
+
+### 3D (three.js u otra librería)
+
+Funciona igual que en una web, con la librería **dentro** de la carpeta (no hay internet). La plantilla *Lluvia de
+regalos 3D* es un ejemplo completo: trae three.js en `lib/`, lo carga con un *import map* y deja elegir un modelo
+`.glb` en sus ajustes (`"kind": "file", "accept": "model"`).
+
+```html
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }</script>
+<script type="module">
+  import * as THREE from "three";
+  const renderer = new THREE.WebGLRenderer({ alpha: true }); // fondo transparente en OBS
+</script>
+```
+
+- Otros complementos de three.js: copia el archivo de `node_modules/three/examples/jsm/` a `lib/addons/` con la misma
+  ruta. También vale compilar todo con Vite o Bun en un único `.js`.
+- Los decodificadores en WebAssembly (Draco, meshopt, Basis/KTX2) se cargan desde la carpeta: la política de seguridad
+  deja ejecutar `.wasm` propio, pero no `eval`.
+- Rendimiento: OBS también está codificando el directo. Usa `renderer.setPixelRatio(1)` y para el bucle de dibujo
+  cuando no haya nada que animar. Si OBS tiene desactivada la aceleración por hardware de las fuentes de navegador, no
+  hay WebGL.
 
 ### `.hbignore`
 
@@ -179,7 +201,7 @@ Tipos de ajuste:
 | `bool` | `true`/`false` | |
 | `text` | texto | `maxLen` opcional (con `"sdk": 1`, sin él son 100). `"multiline": true` (SDK 2) admite saltos de línea. |
 | `list` | lista de textos | **SDK 2.** `default` (lista), `maxItems` y `maxLen` opcionales. El usuario escribe uno por línea. |
-| `file` | nombre interno o `""` | **SDK 2.** `accept`: `image` (por defecto), `audio`, `video`, `font` o `any`. El archivo se copia a HiveBuzz; úsalo con `HB.asset(config.clave)`. |
+| `file` | nombre interno o `""` | **SDK 2.** `accept`: `image` (por defecto), `audio`, `video`, `font`, `model` (`.glb`) o `any`. El archivo se copia a HiveBuzz; úsalo con `HB.asset(config.clave)`. |
 
 `maxLen` y `maxItems` son límites **tuyos**: solo existen si los pones. HiveBuzz dibuja el formulario, valida lo que
 guarda el usuario (acota números, avisa si un texto se pasa, descarta valores desconocidos) y lo envía a `onConfig`.

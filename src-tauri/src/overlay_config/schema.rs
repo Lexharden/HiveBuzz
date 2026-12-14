@@ -65,9 +65,10 @@ pub const FILE_ACCEPT: &[(&str, &[&str])] = &[
     ("audio", &["mp3", "ogg", "wav", "m4a"]),
     ("video", &["mp4", "webm"]),
     ("font", &["woff", "woff2", "ttf", "otf"]),
+    ("model", &["glb"]),
     (
         "any",
-        &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "mp3", "ogg", "wav", "m4a", "mp4", "webm", "woff", "woff2", "ttf", "otf", "json", "txt", "glb"],
+        &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "mp3", "ogg", "wav", "m4a", "mp4", "webm", "woff", "woff2", "ttf", "otf", "json", "txt", "glb", "ktx2", "hdr"],
     ),
 ];
 

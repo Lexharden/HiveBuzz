@@ -68,6 +68,7 @@ logo.src = HB.asset(config.logo) ?? "img/logo-por-defecto.png";
 ## Límites
 
 - Todo es **local**: no se puede cargar nada de internet (scripts, fuentes o librerías van dentro de la carpeta).
+  Para 3D, copia three.js a la carpeta: la plantilla *Lluvia de regalos 3D* muestra cómo.
   Solo se permiten las imágenes de avatares de TikTok y Twitch.
 - El overlay **solo lee** datos del directo y guarda su propio estado: no puede disparar reglas ni acciones.
 - Pon siempre el texto de los usuarios con `textContent` (o `HB.el`), nunca con `innerHTML`.

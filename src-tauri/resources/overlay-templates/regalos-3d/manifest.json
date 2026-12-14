@@ -1,0 +1,21 @@
+{
+  "sdk": 2,
+  "name": "Lluvia de regalos 3D",
+  "version": "1.0.0",
+  "author": "HiveBuzz",
+  "description": "Ejemplo en 3D con three.js (incluido): cada regalo hace caer piezas 3D que rebotan. Usa tu propio modelo .glb o el hexágono de miel. Ponlo a pantalla completa.",
+  "size": { "width": 1920, "height": 1080 },
+  "subscribe": { "events": ["gift", "follow", "subscribe"] },
+  "settings": [
+    { "key": "model", "label": { "es": "Modelo 3D (.glb; vacío = hexágono)", "en": "3D model (.glb; empty = hexagon)" }, "kind": "file", "accept": "model" },
+    { "key": "coinsPerPiece", "label": { "es": "Monedas por pieza", "en": "Coins per piece" }, "kind": "number", "default": 5, "min": 1, "max": 10000 },
+    { "key": "maxPerEvent", "label": { "es": "Máximo de piezas por regalo", "en": "Max pieces per gift" }, "kind": "number", "default": 40, "min": 1, "max": 200 },
+    { "key": "onFollow", "label": { "es": "Follows y suscripciones también", "en": "Follows and subscriptions too" }, "kind": "bool", "default": true },
+    { "key": "showNames", "label": { "es": "Mostrar quién lo envió", "en": "Show who sent it" }, "kind": "bool", "default": true },
+    { "key": "color", "label": { "es": "Color de los regalos", "en": "Gift color" }, "kind": "color", "default": "#ffc113", "group": "style" },
+    { "key": "followColor", "label": { "es": "Color de follows", "en": "Follow color" }, "kind": "color", "default": "#7dd3fc", "group": "style" },
+    { "key": "size", "label": { "es": "Tamaño de las piezas (px)", "en": "Piece size (px)" }, "kind": "number", "default": 70, "min": 20, "max": 300, "group": "style" },
+    { "key": "lifetime", "label": { "es": "Segundos en pantalla", "en": "Seconds on screen" }, "kind": "number", "default": 8, "min": 1, "max": 60, "group": "style" },
+    { "key": "maxPieces", "label": { "es": "Piezas a la vez (rendimiento)", "en": "Pieces at once (performance)" }, "kind": "number", "default": 150, "min": 10, "max": 600, "group": "style" }
+  ]
+}

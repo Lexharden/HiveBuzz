@@ -51,7 +51,7 @@ jar → { coins, laps }
 
 AJUSTES ("settings", sin límite)
 { "key": "color", "label": "Color", "kind": "color", "default": "#ffc113", "group": "style" }
-kind: color (#rrggbb) · number (min, max, step; el default debe ser min + n·step) · select ("options": [["valor", "Etiqueta"]]) · bool · text ("maxLen" opcional; "multiline": true para varias líneas) · list (lista de textos, "default": ["a", "b"]; llega como array) · file ("accept": "image" | "audio" | "video" | "font"; el usuario elige un archivo y lo usas con HB.asset).
+kind: color (#rrggbb) · number (min, max, step; el default debe ser min + n·step) · select ("options": [["valor", "Etiqueta"]]) · bool · text ("maxLen" opcional; "multiline": true para varias líneas) · list (lista de textos, "default": ["a", "b"]; llega como array) · file ("accept": "image" | "audio" | "video" | "font" | "model" (.glb); el usuario elige un archivo y lo usas con HB.asset).
 "group": "style" para lo visual, "behavior" para el comportamiento. "key": letras, números y _.
 Haz personalizable lo importante: colores, tamaños, textos, cantidades, velocidad.
 
@@ -111,7 +111,7 @@ jar → { coins, laps }
 
 SETTINGS ("settings", no limit)
 { "key": "color", "label": "Color", "kind": "color", "default": "#ffc113", "group": "style" }
-kind: color (#rrggbb) · number (min, max, step; the default must be min + n·step) · select ("options": [["value", "Label"]]) · bool · text (optional "maxLen"; "multiline": true for several lines) · list (list of texts, "default": ["a", "b"]; arrives as an array) · file ("accept": "image" | "audio" | "video" | "font"; the user picks a file and you use it with HB.asset).
+kind: color (#rrggbb) · number (min, max, step; the default must be min + n·step) · select ("options": [["value", "Label"]]) · bool · text (optional "maxLen"; "multiline": true for several lines) · list (list of texts, "default": ["a", "b"]; arrives as an array) · file ("accept": "image" | "audio" | "video" | "font" | "model" (.glb); the user picks a file and you use it with HB.asset).
 "group": "style" for visuals, "behavior" for behavior. "key": letters, digits and _.
 Make the important things customizable: colors, sizes, texts, amounts, speed.
 
