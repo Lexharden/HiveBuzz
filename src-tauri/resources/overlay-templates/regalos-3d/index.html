@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Lluvia de regalos 3D</title>
+<style>
+  :root { --accent: #ffc113; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent;
+               font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #names { position: fixed; left: 0; right: 0; top: 24px; display: flex; flex-direction: column; align-items: center;
+           gap: 8px; pointer-events: none; }
+  .name { padding: 8px 18px; border-radius: 999px; background: rgba(20, 20, 24, 0.82); font-size: 28px;
+          text-shadow: 0 1px 3px #000; animation: in .35s ease-out; }
+  .name .who { font-weight: 700; color: var(--accent); }
+  @keyframes in { from { opacity: 0; transform: translateY(-12px); } }
+</style>
+<!--
+  three.js va dentro del overlay (lib/): los overlays no tienen internet. Para usar otro complemento de three.js,
+  copia su archivo de node_modules/three/examples/jsm/ a lib/addons/ con la misma ruta e impórtalo como
+  "three/addons/…". Los decodificadores en WebAssembly (Draco, meshopt, Basis/KTX2) también funcionan desde lib/.
+-->
+<script type="importmap">
+  { "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="names"></div>
+<script src="/sdk/v1/hivebuzz.js"></script>
+<script>
+  // Esta parte decide QUÉ cae (eventos y ajustes); scene.js decide CÓMO se ve (three.js). Se hablan por
+  // window.Hive3D: lo que llega antes de que cargue la escena espera en `pending`.
+  var EN = (HB.params.get("lang") || "es").slice(0, 2) === "en";
+  var cfg = { model: "", coinsPerPiece: 5, maxPerEvent: 40, onFollow: true, showNames: true, color: "#ffc113",
+              followColor: "#7dd3fc", size: 70, lifetime: 8, maxPieces: 150 };
+  var names = document.getElementById("names");
+  var Hive3D = window.Hive3D = { cfg: cfg, pending: [], drop: null, configured: null };
+
+  /** Piezas que hace caer un evento (0 = ninguna). */
+  function piecesFor(ev) {
+    if (ev.type === "gift" && ev.gift) {
+      return HB.clamp(Math.ceil((ev.gift.coins || 0) / Math.max(1, cfg.coinsPerPiece)), 1, cfg.maxPerEvent);
+    }
+    if ((ev.type === "follow" || ev.type === "subscribe") && cfg.onFollow) return 1;
+    return 0;
+  }
+
+  function drop(req) {
+    if (Hive3D.drop) return Hive3D.drop(req);
+    Hive3D.pending.push(req);
+    // Si la escena tarda (o no hay WebGL), no se acumula más de lo que cabría en pantalla.
+    var total = 0;
+    for (var i = 0; i < Hive3D.pending.length; i++) total += Hive3D.pending[i].count;
+    while (total > cfg.maxPieces && Hive3D.pending.length > 1) total -= Hive3D.pending.shift().count;
+  }
+
+  function describe(ev) {
+    if (ev.type === "gift") return (EN ? "sent " : "envió ") + ev.gift.count + "× " + ev.gift.name;
+    if (ev.type === "follow") return EN ? "followed you" : "te sigue";
+    return EN ? "subscribed" : "se suscribió";
+  }
+
+  function announce(ev) {
+    var row = HB.el("div", "name");
+    row.appendChild(HB.el("span", "who", ev.user.nickname || ev.user.uniqueId));
+    row.appendChild(HB.el("span", "", " " + describe(ev)));
+    names.appendChild(row);
+    HB.trim(names, 3);
+    HB.expireAfter(row, 4);
+  }
+
+  HB.start({
+    onConfig: function (c, first) {
+      cfg = Hive3D.cfg = c;
+      document.documentElement.style.setProperty("--accent", c.color);
+      if (Hive3D.configured) Hive3D.configured(c);
+      // En la vista previa de HiveBuzz cae una muestra para ver el resultado sin esperar un regalo.
+      if (first && HB.preview) drop({ count: 8, color: c.color });
+    },
+    onEvent: function (ev, replay) {
+      if (replay) return; // el historial al conectar no vuelve a hacer llover
+      var n = piecesFor(ev);
+      if (!n) return;
+      drop({ count: n, color: ev.type === "gift" ? cfg.color : cfg.followColor });
+      if (cfg.showNames) announce(ev);
+    }
+  });
+</script>
+<script type="module" src="./scene.js"></script>
+</body>
+</html>

@@ -37,10 +37,11 @@ pub const ALLOWED_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico", // imágenes
     "mp3", "ogg", "wav", "m4a", "mp4", "webm", // audio y vídeo
     "woff", "woff2", "ttf", "otf", // fuentes
-    "glb", "gltf", "bin", // modelos 3D
+    "glb", "gltf", "bin", "ktx2", "hdr", // modelos 3D, texturas comprimidas y mapas de entorno
+    "wasm", // decodificadores (Draco, meshopt, Basis…); la CSP deja ejecutarlos pero no `eval`
 ];
 /// Formatos que ya vienen comprimidos: en un zip se guardan tal cual (comprimirlos otra vez solo gasta tiempo).
-const PRECOMPRESSED_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "avif", "mp3", "ogg", "m4a", "mp4", "webm", "woff", "woff2", "glb"];
+const PRECOMPRESSED_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "avif", "mp3", "ogg", "m4a", "mp4", "webm", "woff", "woff2", "glb", "ktx2"];
 /// Archivo de una carpeta de overlay con lo que no se exporta ni se vigila (como `.gitignore`).
 pub const IGNORE_FILE: &str = ".hbignore";
 /// Carpetas que nunca son parte de un overlay aunque no estén en `.hbignore`.

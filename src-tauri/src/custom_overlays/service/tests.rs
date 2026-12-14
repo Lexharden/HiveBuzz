@@ -276,12 +276,17 @@ async fn the_bundled_templates_are_valid_and_can_be_used_as_is_or_in_a_folder() 
     let r = rig().await;
     let templates = r.svc.templates().await;
     let ids: Vec<&str> = templates.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, ["arbol-donadores", "barra-meta", "basico", "lista-donadores"]);
+    assert_eq!(ids, ["arbol-donadores", "barra-meta", "basico", "lista-donadores", "regalos-3d"]);
     assert!(templates.iter().all(|t| t.description.is_some()));
 
     let imported = r.svc.create_from_template("arbol-donadores", None).await.expect("tal cual");
     assert_eq!((imported.source, imported.name.as_str()), (Source::Imported, "Árbol de donadores"));
     assert!(imported.channels.contains(&"goals".to_string()));
+
+    // La de 3D lleva three.js en subcarpetas y un ajuste de modelo (`accept: model`).
+    let three = r.svc.create_from_template("regalos-3d", None).await.expect("3d");
+    assert_eq!(three.name, "Lluvia de regalos 3D");
+    assert_eq!((three.settings, three.size.map(|s| (s.width, s.height))), (10, Some((1920, 1080))));
 
     let parent = r.tmp.path().join("mis-overlays");
     std::fs::create_dir_all(&parent).expect("dir");

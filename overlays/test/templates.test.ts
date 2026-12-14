@@ -165,4 +165,50 @@ describe("plantillas de overlays personalizados", () => {
       expect(p.doc.querySelectorAll(".ball")).toHaveLength(1);
     });
   });
+
+  describe("lluvia de regalos 3D (lógica; la escena WebGL no corre en jsdom)", () => {
+    type Drop = { count: number; color: string };
+    const bridge = (p: Page) => (p.win as unknown as { Hive3D: { pending: Drop[]; drop: ((d: Drop) => void) | null } }).Hive3D;
+
+    it("cada regalo pide piezas según sus monedas, con tope por regalo, y nombra a quien lo envió", () => {
+      const p = loadTemplate("regalos-3d");
+      p.send(defaults("regalos-3d", { coinsPerPiece: 10, maxPerEvent: 5 }));
+      p.send(eventMsg(gift("Rosa", 1, 1, "", { nickname: "<b>Ana</b>" })));
+      p.send(eventMsg(gift("León", 29999, 1)));
+      p.send(eventMsg(gift("Dona", 30, 3)));
+      expect(bridge(p).pending).toEqual([
+        { count: 1, color: "#ffc113" },
+        { count: 5, color: "#ffc113" },
+        { count: 3, color: "#ffc113" },
+      ]);
+      expect(p.doc.querySelectorAll("#names .name")).toHaveLength(3);
+      expect(p.doc.querySelector("#names .who")?.textContent).toBe("<b>Ana</b>");
+      expect(p.doc.querySelector("#names b")).toBeNull();
+    });
+
+    it("follows con su color o nada si se desactivan; el historial no hace llover", () => {
+      const p = loadTemplate("regalos-3d");
+      p.send(defaults("regalos-3d", { showNames: false }));
+      p.send(historyMsg([gift("Rosa", 1)]));
+      p.send(eventMsg(simple("follow")));
+      p.send(defaults("regalos-3d", { onFollow: false }));
+      p.send(eventMsg(simple("subscribe")));
+      expect(bridge(p).pending).toEqual([{ count: 1, color: "#7dd3fc" }]);
+      expect(p.doc.querySelectorAll("#names .name")).toHaveLength(0);
+    });
+
+    it("mientras la escena no carga no guarda más piezas de las que caben; cuando carga se las entrega", () => {
+      const p = loadTemplate("regalos-3d");
+      p.send(defaults("regalos-3d", { coinsPerPiece: 1, maxPerEvent: 200, maxPieces: 50 }));
+      for (let i = 0; i < 5; i++) p.send(eventMsg(gift("Rosa", 20)));
+      const total = bridge(p).pending.reduce((n, d) => n + d.count, 0);
+      expect(total).toBeGreaterThan(0);
+      expect(total).toBeLessThanOrEqual(50);
+      const got: Drop[] = [];
+      bridge(p).drop = (d) => got.push(d);
+      p.send(eventMsg(gift("Rosa", 3)));
+      expect(got).toEqual([{ count: 3, color: "#ffc113" }]);
+    });
+  });
 });
+

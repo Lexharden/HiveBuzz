@@ -71,6 +71,7 @@ async fn started() -> Rig {
     std::fs::create_dir_all(a.join("img")).expect("dir");
     std::fs::write(a.join("index.html"), "<p>overlay A</p>").expect("w");
     std::fs::write(a.join("img/esfera roja.png"), "PNG").expect("w");
+    std::fs::write(a.join("draco.wasm"), "\0asm").expect("w");
     std::fs::write(a.join("notas.exe"), "MZ").expect("w");
     let b = dirs.path().join("b");
     std::fs::create_dir_all(&b).expect("dir");
@@ -160,6 +161,9 @@ async fn serves_the_entry_page_and_relative_files_with_the_security_headers() {
     let lower = raw.to_ascii_lowercase();
     assert!(lower.contains("content-security-policy: default-src 'none'"));
     assert!(lower.contains("connect-src 'self'"));
+    // WebAssembly propio sí (decodificadores 3D), `eval` de JavaScript no.
+    assert!(lower.contains("'wasm-unsafe-eval'"));
+    assert!(!lower.replace("'wasm-unsafe-eval'", "").contains("unsafe-eval"));
     assert!(lower.contains("x-content-type-options: nosniff"));
     assert!(lower.contains("referrer-policy: no-referrer"));
     assert!(lower.contains("cross-origin-resource-policy: same-origin"));
@@ -168,6 +172,10 @@ async fn serves_the_entry_page_and_relative_files_with_the_security_headers() {
     assert_eq!(status, 200);
     assert!(raw.to_ascii_lowercase().contains("content-type: image/png"));
     assert!(raw.ends_with("PNG"));
+    // `WebAssembly.instantiateStreaming` exige este tipo de contenido.
+    let (status, raw) = get(&r, &format!("/o/{TOKEN}/draco.wasm")).await;
+    assert_eq!(status, 200);
+    assert!(raw.to_ascii_lowercase().contains("content-type: application/wasm"), "{raw}");
     // Cada token sirve su propio overlay.
     assert!(get(&r, &format!("/o/{OTHER}/")).await.1.contains("overlay B"));
 }
