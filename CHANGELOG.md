@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.10.1] - 2026-12-15
+
 ### Añadido
 - **Autodesplazamiento en *Eventos en vivo*.** Un interruptor «Auto-desplazar» (activado por defecto, se recuerda) baja la lista con cada evento. Si subes a leer, se pausa y aparece «↓ N eventos nuevos» para volver al final.
 
