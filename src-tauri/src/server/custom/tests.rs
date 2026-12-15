@@ -160,7 +160,8 @@ async fn serves_the_entry_page_and_relative_files_with_the_security_headers() {
     assert!(raw.contains("overlay A"));
     let lower = raw.to_ascii_lowercase();
     assert!(lower.contains("content-security-policy: default-src 'none'"));
-    assert!(lower.contains("connect-src 'self'"));
+    // Solo a su propio servidor y a datos en memoria (`blob:`: las texturas incrustadas en un `.glb`).
+    assert!(lower.contains("connect-src 'self' blob:;"));
     // WebAssembly propio sí (decodificadores 3D), `eval` de JavaScript no.
     assert!(lower.contains("'wasm-unsafe-eval'"));
     // Carátulas de Spotify (canales `nowplaying` y `songqueue`).
@@ -236,6 +237,17 @@ async fn the_sdk_is_public_and_is_the_common_core() {
     assert_eq!(status, 200);
     assert!(raw.to_ascii_lowercase().contains("content-type: text/javascript"));
     assert!(raw.contains("window.HB = (function"));
+}
+
+#[tokio::test]
+async fn three_js_and_its_glb_loader_are_served_for_single_file_overlays() {
+    let r = started().await;
+    for (path, content) in [(THREE_PATH, "WebGLRenderer"), (GLTF_LOADER_PATH, "GLTFLoader")] {
+        let (status, raw) = get(&r, path).await;
+        assert_eq!(status, 200, "{path}");
+        assert!(raw.to_ascii_lowercase().contains("content-type: text/javascript"), "{path}");
+        assert!(raw.contains(content), "{path}");
+    }
 }
 
 #[tokio::test]

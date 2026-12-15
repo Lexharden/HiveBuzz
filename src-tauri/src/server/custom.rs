@@ -45,6 +45,12 @@ use crate::overlay::{OverlayHub, OverlayMessage, RecentEvents};
 
 /// Ruta del SDK (público: no lleva nada secreto). El SDK 2 se sirve en la misma ruta: es compatible con el 1.
 pub const SDK_PATH: &str = "/sdk/v1/hivebuzz.js";
+/// three.js y su cargador de `.glb`, los mismos de la plantilla 3D: así un overlay de un solo `.html` puede usar 3D sin
+/// internet ni llevar la librería dentro. `three/addons/` conserva la ruta de three.js para el *import map*.
+pub const THREE_PATH: &str = "/sdk/v1/three/three.module.min.js";
+pub const GLTF_LOADER_PATH: &str = "/sdk/v1/three/addons/loaders/GLTFLoader.js";
+const THREE_JS: &str = include_str!("../../resources/overlay-templates/regalos-3d/lib/three.module.min.js");
+const GLTF_LOADER_JS: &str = include_str!("../../resources/overlay-templates/regalos-3d/lib/addons/loaders/GLTFLoader.js");
 /// Guarda técnica de memoria: el estado de un overlay es un objeto JSON que se tiene en memoria. Para datos más
 /// grandes está `HB.files` (van a disco, sin pasar por memoria).
 pub const MAX_STATE_BYTES: usize = 256 * 1024 * 1024;
@@ -59,10 +65,12 @@ const SDK_VERSION: u8 = 2;
 
 /// Política de contenido de todo lo que sirve este servidor: nada de fuera salvo los avatares y las carátulas. `'wasm-unsafe-eval'`
 /// deja compilar WebAssembly del propio overlay (decodificadores de modelos 3D) sin abrir `eval` de JavaScript.
+/// `blob:` en `connect-src` son datos que la propia página ya tiene en memoria, no red: three.js lee así (con `fetch`) las
+/// texturas incrustadas en un `.glb`.
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data: blob: https://*.tiktokcdn.com https://*.tiktokcdn-us.com https://*.tiktokcdn-eu.com \
     https://*.ibyteimg.com https://*.byteimg.com https://static-cdn.jtvnw.net https://i.scdn.co https://*.spotifycdn.com; \
-    media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; \
+    media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' blob:; \
     frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 
 /// Un overlay listo para servirse.
@@ -120,7 +128,9 @@ pub struct CustomDeps {
 
 pub fn router(deps: &CustomDeps) -> Router {
     Router::new()
-        .route(SDK_PATH, get(sdk))
+        .route(SDK_PATH, get(|| async { javascript(super::pages::COMMON_JS) }))
+        .route(THREE_PATH, get(|| async { javascript(THREE_JS) }))
+        .route(GLTF_LOADER_PATH, get(|| async { javascript(GLTF_LOADER_JS) }))
         .route("/o/{token}", get(add_slash))
         .route("/o/{token}/", get(entry_page))
         .route("/o/{token}/ws", get(ws_upgrade))
@@ -166,8 +176,8 @@ fn is_asset_path(path: &str) -> bool {
     matches!((parts.next(), parts.next(), parts.next(), parts.next(), parts.next(), parts.next()), (Some(""), Some("o"), Some(_), Some("__assets"), Some(name), None) if !name.is_empty())
 }
 
-async fn sdk() -> Response {
-    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], super::pages::COMMON_JS).into_response()
+fn javascript(code: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], code).into_response()
 }
 
 fn not_found() -> Response {

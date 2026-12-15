@@ -39,9 +39,10 @@ Para cambiar algo más que el aspecto de un overlay integrado (para el aspecto b
 
 ## Pedírselo a una IA (sin saber programar)
 
-En *Mis overlays → + Nuevo overlay → Créalo con IA* está el botón **Copiar instrucciones para la IA**: copia un texto con
+En *Mis overlays → + Nuevo overlay → Créalo con IA* hay dos botones, **Copiar para overlay normal** y **Copiar para overlay 3D**: copian un texto con
 todas las reglas del SDK (formato, eventos, ajustes y lo que no se puede usar) listo para pegar en ChatGPT, Claude o
 Gemini. Solo tienes que rellenar el bloque **MI IDEA**.
+El de 3D incluye un ejemplo con three.js que ya funciona; el modelo `.glb` lo eliges tú después en los ajustes del overlay.
 
 1. Pega las instrucciones en un chat nuevo y cambia *MI IDEA* por tu idea.
 2. Guarda la respuesta como `index.html` (Bloc de notas → *Guardar como* → tipo *Todos los archivos*, codificación UTF-8).
@@ -63,7 +64,7 @@ y shares; una pizarra con los últimos 5 mensajes del chat que contengan «!salu
 
 | Síntoma | Causa probable | Qué pedirle |
 |---|---|---|
-| La página sale en blanco | Usa una librería o fuente de internet (CDN, Google Fonts, GSAP) | «El overlay no tiene internet: quita las librerías externas y hazlo con CSS/JS dentro del archivo». Para 3D, parte de la plantilla *Lluvia de regalos 3D*, que ya trae three.js. |
+| La página sale en blanco | Usa una librería o fuente de internet (CDN, Google Fonts, GSAP) | «El overlay no tiene internet: quita las librerías externas y hazlo con CSS/JS dentro del archivo». Para 3D, usa las instrucciones de **overlay 3D**. |
 | Punto amarillo, «manifiesto no válido» | Un ajuste mal formado (p. ej. `default` fuera de `min`/`max`) | Pégale el error tal cual. |
 | Repite las animaciones al recargar OBS | No mira `replay` | «Ignora los eventos con `replay = true`». |
 | Pierde lo acumulado al recargar | No usa el estado | «Guarda los datos con `HB.state.set` y recupéralos en `onState`». |
@@ -88,6 +89,17 @@ antes de empezar si un paquete no cabe). Las copias largas muestran el progreso 
 medias. Los archivos ocultos, `__MACOSX`, `Thumbs.db` y `desktop.ini` se ignoran.
 
 ### 3D (three.js u otra librería)
+
+**En un solo archivo:** HiveBuzz sirve three.js (r187) y su `GLTFLoader`, así que un `index.html` suelto puede usarlos sin
+llevarlos dentro (desde la versión siguiente a la 0.10.1; en las anteriores esas rutas no existen):
+
+```html
+<script type="importmap">
+  { "imports": { "three": "/sdk/v1/three/three.module.min.js", "three/addons/": "/sdk/v1/three/addons/" } }
+</script>
+```
+
+**En una carpeta, con otra versión u otros complementos:**
 
 Funciona igual que en una web, con la librería **dentro** de la carpeta (no hay internet). La plantilla *Lluvia de
 regalos 3D* es un ejemplo completo: trae three.js en `lib/`, lo carga con un *import map* y deja elegir un modelo

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, errorMessage, onCustomOverlayProgress, pickFile, pickFolder } from "../../lib/api";
-import { aiPrompt } from "../../lib/aiPrompt";
+import { aiPrompt, type AiPromptKind } from "../../lib/aiPrompt";
 import type { ConfigValue, CustomOverlay, CustomOverlayInspect, CustomOverlayProgress, OverlayConfig, OverlayDef, OverlayTemplate } from "../../lib/types";
 import { Btn, Card, ErrorText, ProgressBar, toast } from "../ui";
 import { Preview } from "./Preview";
@@ -196,17 +196,17 @@ export function NewCustomOverlay({ onCreated }: { onCreated: (o: CustomOverlay) 
 /** Guía corta para crear un overlay propio pidiéndoselo a una IA, con las instrucciones listas para copiar. */
 function AiGuide() {
   const { t, i18n } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<AiPromptKind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const steps = ["step1", "step2", "step3", "step4"] as const;
-  const tips = ["tip1", "tip2", "tip3", "tip4"] as const;
+  const tips = ["tip1", "tip2", "tip3", "tip4", "tip5"] as const;
 
-  async function copy() {
+  async function copy(kind: AiPromptKind) {
     setError(null);
     try {
-      await navigator.clipboard.writeText(aiPrompt(i18n.language));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(aiPrompt(i18n.language, kind));
+      setCopied(kind);
+      setTimeout(() => setCopied(null), 2000);
     } catch {
       setError(t("overlays.copyFailed"));
     }
@@ -216,8 +216,15 @@ function AiGuide() {
     <Card
       title={t("customOverlays.ai.title")}
       hint={t("customOverlays.ai.hint")}
-      actions={<Btn variant="primary" onClick={() => void copy()}>{copied ? t("customOverlays.ai.copied") : t("customOverlays.ai.copy")}</Btn>}
     >
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Btn variant="primary" title={t("customOverlays.ai.copyHint")} onClick={() => void copy("normal")}>
+          {copied === "normal" ? t("customOverlays.ai.copied") : t("customOverlays.ai.copy")}
+        </Btn>
+        <Btn variant="primary" title={t("customOverlays.ai.copy3dHint")} onClick={() => void copy("3d")}>
+          {copied === "3d" ? t("customOverlays.ai.copied") : t("customOverlays.ai.copy3d")}
+        </Btn>
+      </div>
       <ol className="ml-5 list-decimal space-y-1 text-sm text-zinc-300">
         {steps.map((k) => (
           <li key={k}>{t(`customOverlays.ai.${k}`)}</li>
@@ -232,7 +239,7 @@ function AiGuide() {
         </ul>
         <p className="mt-2 text-zinc-400">{t("customOverlays.ai.ideasTitle")}</p>
         <ul className="ml-5 list-disc space-y-1 text-zinc-500 italic">
-          {(["idea1", "idea2", "idea3"] as const).map((k) => (
+          {(["idea1", "idea2", "idea3", "idea4"] as const).map((k) => (
             <li key={k}>{t(`customOverlays.ai.${k}`)}</li>
           ))}
         </ul>

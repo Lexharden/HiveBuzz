@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { aiPrompt } from "../../src/lib/aiPrompt";
+import { aiPrompt, type AiPromptKind } from "../../src/lib/aiPrompt";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 /** Canales públicos tal como los define el backend (manifest.rs). */
@@ -14,9 +14,9 @@ function publicChannels(): string[] {
 }
 
 describe("instrucciones para la IA", () => {
-  for (const lang of ["es", "en"]) {
-    it(`(${lang}) coinciden con el SDK real`, () => {
-      const p = aiPrompt(lang);
+  for (const [lang, kind] of [["es", "normal"], ["en", "normal"], ["es", "3d"], ["en", "3d"]] as [string, AiPromptKind][]) {
+    it(`(${lang}, ${kind}) coinciden con el SDK real`, () => {
+      const p = aiPrompt(lang, kind);
       expect(p).toContain('<script src="/sdk/v1/hivebuzz.js"></script>');
       expect(p).toContain('id="hb-manifest"');
       expect(p).toContain('"sdk": 2');
@@ -34,6 +34,25 @@ describe("instrucciones para la IA", () => {
       expect(p).toMatch(/coins = (TOTAL|total)/i);
     });
   }
+
+  it("el de 3D usa el three.js que sirve HiveBuzz; el normal, ninguna librería", () => {
+    const server = readFileSync(join(root, "src-tauri", "src", "server", "custom.rs"), "utf8");
+    for (const lang of ["es", "en"]) {
+      const p = aiPrompt(lang, "3d");
+      const map = /<script type="importmap">([\s\S]*?)<\/script>/.exec(p);
+      const { imports } = JSON.parse(map?.[1] ?? "{}") as { imports: Record<string, string> };
+      // Cada `import` del ejemplo acaba en una ruta que el servidor tiene de verdad.
+      const used = [...p.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1] as string);
+      expect(used).toEqual(["three", "three/addons/loaders/GLTFLoader.js"]);
+      for (const name of used) {
+        const url = imports[name] ?? name.replace("three/addons/", imports["three/addons/"] ?? "");
+        expect(server).toContain(`"${url}"`);
+      }
+      expect(p).toContain('"accept": "model"');
+      expect(p).toContain("HB.asset(config.model)");
+      expect(aiPrompt(lang)).not.toContain("/sdk/v1/three/");
+    }
+  });
 
   it("usa el idioma de la interfaz", () => {
     expect(aiPrompt("es-MX")).toContain("MI IDEA");

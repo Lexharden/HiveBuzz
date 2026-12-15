@@ -88,8 +88,8 @@ overlay), *Recargar*, *Exportar .hbo* para compartirlo, *Reiniciar estado* (p. e
 *Eliminar*. El punto de color indica si funciona (verde), tiene errores (amarillo: sigue la última versión buena) o
 no se encuentra su carpeta (rojo).
 
-**¿Quieres el tuyo y no sabes programar?** En *+ Nuevo overlay → Créalo con IA* pulsa **Copiar instrucciones para la
-IA**, pégalas en ChatGPT, Claude o Gemini, cambia el bloque *MI IDEA* por lo que quieres (qué se ve, qué pasa con cada
+**¿Quieres el tuyo y no sabes programar?** En *+ Nuevo overlay → Créalo con IA* pulsa **Copiar para overlay
+normal** o **Copiar para overlay 3D** (modelos `.glb` y figuras con three.js), pega las instrucciones en ChatGPT, Claude o Gemini, cambia el bloque *MI IDEA* por lo que quieres (qué se ve, qué pasa con cada
 regalo, colores, tamaño y qué quieres poder ajustar) y guarda la respuesta como `index.html` para importarla. Para ir
 afinándolo, guárdalo en una carpeta y vincúlala: cada versión nueva se ve al instante.
 
