@@ -91,7 +91,7 @@ medias. Los archivos ocultos, `__MACOSX`, `Thumbs.db` y `desktop.ini` se ignoran
 ### 3D (three.js u otra librería)
 
 **En un solo archivo:** HiveBuzz sirve three.js (r187) y su `GLTFLoader`, así que un `index.html` suelto puede usarlos sin
-llevarlos dentro (desde la versión siguiente a la 0.10.1; en las anteriores esas rutas no existen):
+llevarlos dentro (desde la 0.11.0; en las anteriores esas rutas no existen):
 
 ```html
 <script type="importmap">

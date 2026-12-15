@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.11.0] - 2026-12-15
+
 ### Añadido
 - **Instrucciones para la IA de overlays 3D.** En *Créalo con IA* hay ahora dos botones: *Copiar para overlay normal* y *Copiar para overlay 3D*, este con las reglas de three.js y un ejemplo que carga tu modelo `.glb`.
 - Los overlays personalizados de un solo archivo pueden usar three.js sin incluirlo: HiveBuzz lo sirve en `/sdk/v1/three/`.
