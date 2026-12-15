@@ -53,7 +53,11 @@
     "bits": "{{coins}} bits ({{name}})",
     "all": "Todo",
     "filter": "Filtrar por plataforma",
-    "emptyFilter": "No hay eventos de esta plataforma todavía."
+    "emptyFilter": "No hay eventos de esta plataforma todavía.",
+    "autoScroll": "Auto-desplazar",
+    "autoScrollHint": "Bajar solo al llegar cada evento. Si subes a leer, se pausa hasta que vuelvas al final.",
+    "newEvents_one": "↓ {{count}} evento nuevo",
+    "newEvents_other": "↓ {{count}} eventos nuevos"
   },
   "simulator": {
     "title": "Probar sin estar en directo",

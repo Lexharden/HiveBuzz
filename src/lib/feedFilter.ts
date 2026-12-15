@@ -13,3 +13,10 @@ export function countByPlatform(events: LiveEvent[]): Record<Platform, number> {
   for (const e of events) out[platformOf(e)] += 1;
   return out;
 }
+
+/** Eventos posteriores a `id`. Si `id` ya salió de la lista (tiene tope), cuentan todos. */
+export function unseenAfter(events: LiveEvent[], id: string | null): number {
+  if (id === null) return 0;
+  const i = events.findIndex((e) => e.id === id);
+  return i === -1 ? events.length : events.length - 1 - i;
+}

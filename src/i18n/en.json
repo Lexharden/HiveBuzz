@@ -53,7 +53,11 @@
     "bits": "{{coins}} bits ({{name}})",
     "all": "All",
     "filter": "Filter by platform",
-    "emptyFilter": "No events from this platform yet."
+    "emptyFilter": "No events from this platform yet.",
+    "autoScroll": "Auto-scroll",
+    "autoScrollHint": "Scroll down on every new event. Scrolling up to read pauses it until you return to the bottom.",
+    "newEvents_one": "↓ {{count}} new event",
+    "newEvents_other": "↓ {{count}} new events"
   },
   "simulator": {
     "title": "Try without being live",
