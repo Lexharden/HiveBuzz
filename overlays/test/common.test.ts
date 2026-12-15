@@ -38,6 +38,43 @@ describe("núcleo común", () => {
     expect(p.doc.body.getAttribute("data-anchor")).toBe("top-right");
   });
 
+  it("aplica el CSS personalizado como texto, después del estilo de fábrica, y lo cambia o lo quita", () => {
+    const p = load("chat");
+    expect(p.doc.getElementById("hb-custom-css")).toBeNull();
+    const css = ".hb-card { border-left: 0 } </style><script>window.pwned = 1</script>";
+    p.send(config("chat", { customCss: css }));
+    const style = p.doc.getElementById("hb-custom-css");
+    expect(style?.textContent).toBe(css);
+    expect(p.doc.head.lastElementChild).toBe(style);
+    expect((p.win as unknown as { pwned?: number }).pwned).toBeUndefined();
+
+    p.send(config("chat", { customCss: ".hb-who { color: red }" }));
+    expect(p.doc.querySelectorAll("#hb-custom-css")).toHaveLength(1);
+    expect(p.doc.getElementById("hb-custom-css")?.textContent).toBe(".hb-who { color: red }");
+    p.send(config("chat", { customCss: "" }));
+    expect(p.doc.getElementById("hb-custom-css")?.textContent).toBe("");
+  });
+
+  it("las tarjetas llevan datos del evento para el CSS (como atributos, no como HTML)", () => {
+    const p = load("chat");
+    p.send(config("chat", {}));
+    p.send(eventMsg(chat("hola", { uniqueId: "Ana_Mod", isModerator: true })));
+    const card = p.doc.querySelector(".hb-card") as HTMLElement;
+    expect(card.getAttribute("data-type")).toBe("chat");
+    expect(card.getAttribute("data-user")).toBe("ana_mod");
+    expect(card.hasAttribute("data-mod")).toBe(true);
+    expect(card.hasAttribute("data-sub")).toBe(false);
+    expect(p.doc.querySelector('.hb-card[data-user="ana_mod"][data-mod]')).toBe(card);
+  });
+
+  it("el CSS personalizado gana al de fábrica", () => {
+    const p = load("chat");
+    p.send(config("chat", { customCss: ".hb-card { padding: 21px; }" }));
+    p.send(eventMsg(chat("hola")));
+    const card = p.doc.querySelector(".hb-card") as HTMLElement;
+    expect(p.win.getComputedStyle(card).padding).toBe("21px");
+  });
+
   it("solo hace caso a la configuración de su propio overlay", () => {
     const p = load("feed");
     p.send(config("chat", { fontSize: 99, anchor: "center" }));

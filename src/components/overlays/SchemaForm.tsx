@@ -250,14 +250,18 @@ function FieldInput({
       );
     case "text": {
       const v = typeof value === "string" ? value : field.default;
+      // El CSS personalizado de los overlays integrados es código: monoespaciada, sin corrector y con su ayuda.
+      const code = !literal && field.key === "customCss";
       return field.multiline ? (
-        <Field label={label}>
+        <Field label={label} hint={code ? translate("overlays.customCssHint") : undefined}>
           <textarea
             value={v}
             maxLength={field.maxLen}
-            rows={Math.min(12, Math.max(3, v.split("\n").length + 1))}
+            rows={Math.min(code ? 20 : 12, Math.max(3, v.split("\n").length + 1))}
+            spellCheck={!code}
+            placeholder={code ? ".hb-card { border-radius: 0; }" : undefined}
             onChange={(e) => onChange(e.target.value)}
-            className={`${inputCls} resize-y`}
+            className={`${inputCls} resize-y ${code ? "font-mono text-xs" : ""}`}
           />
         </Field>
       ) : (

@@ -378,7 +378,21 @@ fn alerts_def(n: usize) -> OverlayDef {
 pub fn registry() -> Vec<OverlayDef> {
     let mut all: Vec<OverlayDef> = (1..=MAX_ALERT_SCREENS).map(alerts_def).collect();
     all.extend(other_overlays());
+    for def in &mut all {
+        def.fields.push(custom_css());
+    }
     all
+}
+
+/// Clave del CSS propio del usuario: la tienen todos los overlays integrados, al final de «Estilo».
+pub const CUSTOM_CSS: &str = "customCss";
+/// Largo máximo del CSS propio (caracteres): de sobra para rehacer el aspecto de un overlay entero.
+pub const MAX_CUSTOM_CSS: usize = 20_000;
+
+/// CSS propio: la página lo pone como texto de un `<style>` tras su estilo de fábrica (nunca como HTML), y la
+/// CSP de los overlays no deja cargar desde él scripts, hojas de estilo ni fuentes de fuera.
+const fn custom_css() -> FieldDef {
+    field(CUSTOM_CSS, "field.customCss", Group::Style, FieldKind::Text { default: Cow::Borrowed(""), max_len: Some(MAX_CUSTOM_CSS), multiline: true })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -642,6 +656,19 @@ mod tests {
         assert_eq!(alerts.len(), MAX_ALERT_SCREENS);
         assert_eq!(rest, ["feed", "chat", "gifts", "leaderboard", "likeboard", "goals", "timer", "counters", "wheel", "poll", "nowplaying", "songqueue", "jar"]);
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
+    }
+
+    #[test]
+    fn every_built_in_overlay_has_custom_css_last_in_style() {
+        for d in registry() {
+            let last = d.fields.last().expect("campos");
+            assert_eq!((last.key.as_ref(), last.group), (CUSTOM_CSS, Group::Style), "{}", d.id);
+            assert_eq!(last.default_value(), json!(""));
+            let css = ".hb-card {\n\tborder: 0;\r\n}";
+            assert_eq!(last.normalize(&json!(css)).expect("css"), json!(".hb-card {\n\tborder: 0;\n}"));
+            let typed = json!({ CUSTOM_CSS: "a".repeat(MAX_CUSTOM_CSS + 1) });
+            assert!(d.validate_patch(typed.as_object().expect("obj")).is_err(), "{}", d.id);
+        }
     }
 
     #[test]

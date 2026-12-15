@@ -25,7 +25,7 @@
     if (ev.type !== "gift" || !ev.gift) return;
     var g = ev.gift;
     if (g.coins < cfg.minCoins) return;
-    var card = HB.el("div", "hb-card");
+    var card = HB.mark(HB.el("div", "hb-card"), ev);
     var row = HB.el("div", "hb-row");
     if (cfg.showAvatar) { var a = HB.img(ev.user.avatar, "hb-avatar"); if (a) row.appendChild(a); }
     if (cfg.showImage) { var gi = HB.img(g.image, "gift-img"); if (gi) row.appendChild(gi); }

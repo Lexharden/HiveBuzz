@@ -13,8 +13,8 @@ use crate::error::{AppError, Result};
 
 /// Versión del formato del archivo.
 pub const FORMAT: u64 = 1;
-/// Tamaño máximo de un archivo de tema.
-pub const MAX_BYTES: u64 = 64 * 1024;
+/// Tamaño máximo de un archivo de tema (cabe el CSS propio más largo aunque sea todo de caracteres de 4 bytes).
+pub const MAX_BYTES: u64 = 256 * 1024;
 
 /// Archivo de tema con el estilo actual (`config` es la configuración completa del overlay).
 pub fn export(def: &OverlayDef, config: &Map<String, Value>, name: &str) -> Value {
@@ -136,7 +136,7 @@ mod tests {
         assert!(import(&d, r##"{"hivebuzzTheme":2,"values":{"textColor":"#112233"}}"##).is_err(), "versión futura");
         assert!(import(&d, r#"{"hivebuzzTheme":1}"#).is_err(), "sin valores");
         assert!(import(&d, r#"{"hivebuzzTheme":1,"values":{"nada":1}}"#).is_err(), "nada aplicable");
-        assert!(import(&d, &format!(r##"{{"hivebuzzTheme":1,"values":{{"textColor":"#112233"}},"x":"{}"}}"##, "a".repeat(70_000))).is_err(), "demasiado grande");
+        assert!(import(&d, &format!(r##"{{"hivebuzzTheme":1,"values":{{"textColor":"#112233"}},"x":"{}"}}"##, "a".repeat(MAX_BYTES as usize + 1))).is_err(), "demasiado grande");
     }
 
     #[test]

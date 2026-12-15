@@ -195,6 +195,11 @@ declare namespace HiveBuzz {
     trim(container: Element, max: number): void;
     /** Desvanece y quita `node` tras `seconds` (0 = nunca). */
     expireAfter(node: Element, seconds: number): void;
+    /**
+     * Pone en `node` datos del evento para dar estilo con CSS: `data-type`, `data-platform`, `data-user`
+     * (@usuario en minúsculas), `data-mod`, `data-sub` y `data-gift`. Devuelve el mismo `node`.
+     */
+    mark<T extends Element>(node: T, event: LiveEvent): T;
   }
 }
 

@@ -33,7 +33,7 @@
     if (cfg.hideCommands && text.charAt(0) === "!") return;
     if (hidden.has(String(ev.user.uniqueId || "").toLowerCase())) return;
 
-    var card = HB.el("div", "hb-card");
+    var card = HB.mark(HB.el("div", "hb-card"), ev);
     var row = HB.el("div", "hb-row");
     if (cfg.showAvatar) { var a = HB.img(ev.user.avatar, "hb-avatar"); if (a) row.appendChild(a); }
     var body = HB.el("div", "msg");

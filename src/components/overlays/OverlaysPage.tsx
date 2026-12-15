@@ -102,8 +102,16 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
           setError(null);
           api
             .setOverlayConfig(selected, { [key]: value })
-            // El backend devuelve el valor ya validado (acotado al rango, ajustado al paso).
-            .then((merged) => alive.current && setConfig(merged))
+            // El backend devuelve el valor ya validado (acotado al rango, ajustado al paso). Lo que se sigue
+            // escribiendo mientras tanto (campos con envío pendiente) no se pisa con la respuesta vieja.
+            .then((merged) => {
+              if (!alive.current) return;
+              setConfig((c) => {
+                const next = { ...merged };
+                for (const k of pending.keys()) if (k in c) next[k] = c[k];
+                return next;
+              });
+            })
             .catch((e: unknown) => {
               setError(errorMessage(e));
               void api.getOverlayConfig(selected).then((c) => alive.current && setConfig(c)).catch(() => undefined);

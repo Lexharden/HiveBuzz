@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido
+- **CSS personalizado en los overlays integrados** (chat, regalos, tops, metas, alertas…): en *Estilo* puedes escribir tu propio CSS para cambiar su aspecto por completo. Se aplica al momento, viaja en los temas y no puede cargar nada de internet salvo imágenes. Las tarjetas de chat, feed y regalos llevan atributos para dar estilo a casos concretos (`data-platform`, `data-user`, `data-mod`, `data-sub`, `data-gift`). Guía con clases, variables y ejemplos en `docs/overlays-css.md`.
+
 ## [0.9.0] - 2026-12-14
 
 ### Añadido

@@ -128,6 +128,21 @@ window.HB = (function () {
     if (cfg.margin !== undefined) r.setProperty("--hb-margin", cfg.margin + "px");
     if (cfg.scale) r.setProperty("--hb-scale", String(cfg.scale / 100));
     if (cfg.anchor) document.body.setAttribute("data-anchor", cfg.anchor);
+    if (typeof cfg.customCss === "string") applyCustomCss(cfg.customCss);
+  }
+
+  /**
+   * CSS propio del usuario (ajuste «CSS personalizado»). Va como texto de un `<style>` (nunca como HTML) y al final
+   * de `<head>`, para ganar al estilo de fábrica con la misma especificidad.
+   */
+  function applyCustomCss(css) {
+    var style = document.getElementById("hb-custom-css");
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "hb-custom-css";
+    }
+    style.textContent = css;
+    document.head.appendChild(style);
   }
 
   /** Declara las fuentes de la biblioteca (canal «fonts»). Se valida cada nombre: nunca debe colarse CSS. */
@@ -146,6 +161,23 @@ window.HB = (function () {
         ';font-display:swap;src:url("/fonts/' + f.file + "?token=" + encodeURIComponent(token) + '");}\n';
     });
     style.textContent = css;
+  }
+
+  /**
+   * Marca un elemento con datos del evento para el CSS personalizado: `data-type`, `data-platform`, `data-user`
+   * (@usuario en minúsculas), `data-mod`/`data-sub` si lo es y `data-gift` (nombre del regalo). Van como atributos,
+   * nunca como HTML, así que el texto de los usuarios no puede inyectar nada.
+   */
+  function mark(node, ev) {
+    if (!node || !ev) return node;
+    node.setAttribute("data-type", String(ev.type || ""));
+    node.setAttribute("data-platform", String(ev.platform || ""));
+    var u = ev.user || {};
+    if (u.uniqueId) node.setAttribute("data-user", String(u.uniqueId).toLowerCase());
+    if (u.isModerator) node.setAttribute("data-mod", "");
+    if (u.isSubscriber) node.setAttribute("data-sub", "");
+    if (ev.gift && ev.gift.name) node.setAttribute("data-gift", String(ev.gift.name));
+    return node;
   }
 
   /** Quita los elementos más viejos para no pasar de `max`. */
@@ -365,7 +397,7 @@ window.HB = (function () {
   return {
     params: params, token: token, preview: preview, custom: custom, state: state, files: files, asset: asset,
     t: t, el: el, img: img, coinsLabel: coinsLabel, platformBadge: platformBadge, isHttps: isHttps, isLocalMedia: isLocalMedia,
-    fmt: fmt, clamp: clamp, userColor: userColor, trim: trim, expireAfter: expireAfter,
+    fmt: fmt, clamp: clamp, userColor: userColor, trim: trim, expireAfter: expireAfter, mark: mark,
     applyStyle: applyStyle, start: start, shown: shown
   };
 })();

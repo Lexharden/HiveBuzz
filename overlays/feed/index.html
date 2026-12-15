@@ -32,7 +32,7 @@
   function add(ev, replay) {
     var flag = FLAGS[ev.type];
     if (!flag || cfg[flag] === false) return;
-    var card = HB.el("div", "hb-card " + ev.type);
+    var card = HB.mark(HB.el("div", "hb-card " + ev.type), ev);
     var row = HB.el("div", "hb-row");
     if (cfg.showAvatar && ev.user) { var a = HB.img(ev.user.avatar, "hb-avatar"); if (a) row.appendChild(a); }
     var text = HB.el("div");

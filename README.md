@@ -184,6 +184,8 @@ restringida (name constraints) a `localhost`, `127.0.0.1` y `hivebuzz.yafel.dev`
 desde `/fonts` con el mismo token, así que no dependen de Internet en directo. La acción `overlayAlert` acepta `layers`
 (hasta 8 capas `text`/`image` con `x`, `y` en %), y *Overlays → Exportar/Importar tema* comparte el estilo como `.json`
 (formato `hivebuzzTheme: 1`; solo opciones de estilo, validadas contra el esquema del overlay de destino).
+Cada overlay integrado acepta además **CSS personalizado** (en *Estilo*; viaja en los temas). Clases, variables y
+ejemplos: [`docs/overlays-css.md`](docs/overlays-css.md).
 
 **Overlays personalizados.** *Overlays → Mis overlays* importa un `.html` o un paquete `.hbo`, crea uno desde una
 plantilla o vincula una carpeta (modo desarrollo: se recarga al guardar). Se sirven en otro origen (puerto HTTP + 2, y
