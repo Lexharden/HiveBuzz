@@ -199,6 +199,18 @@ pub async fn list_overlay_templates(state: State<'_, AppState>) -> Result<Vec<Te
 }
 
 /// Crea un overlay desde una plantilla: tal cual (sin carpeta) o copiado en `folder` y vinculado para editarlo.
+/// Duplica un overlay integrado como overlay personalizado, con su configuración actual (ver
+/// [`crate::custom_overlays::eject`]). Con `folder`, la copia se escribe allí y se vincula para editarla.
+#[tauri::command]
+pub async fn eject_overlay(state: State<'_, AppState>, id: String, folder: Option<String>) -> Result<CustomOverlayView> {
+    let folder = folder.as_deref().map(user_dir).transpose()?;
+    let config = state.overlay_cfg.get(&id).await?;
+    let lang = state.prefs.get().language;
+    let ejected = crate::custom_overlays::eject::build(&id, &config, &lang)?;
+    let info = state.custom.create_from_ejected(ejected, folder).await?;
+    Ok(view(&state, info))
+}
+
 #[tauri::command]
 pub async fn create_custom_overlay_from_template(app: AppHandle, state: State<'_, AppState>, template: String, folder: Option<String>) -> Result<CustomOverlayView> {
     let folder = folder.as_deref().map(user_dir).transpose()?;

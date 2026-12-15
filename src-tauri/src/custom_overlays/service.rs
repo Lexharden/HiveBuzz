@@ -633,6 +633,52 @@ impl CustomOverlayService {
         }
     }
 
+    /// Crea un overlay a partir de una copia de un overlay integrado ([`super::eject`]). Sin carpeta, se importa;
+    /// con carpeta, se escribe allí (con los tipos del SDK y la guía) y se vincula para editarla.
+    pub async fn create_from_ejected(&self, ejected: super::eject::Ejected, parent: Option<PathBuf>) -> Result<CustomOverlayInfo> {
+        let write = |dest: &Path, files: &[(&str, Vec<u8>)]| -> Result<()> {
+            std::fs::create_dir_all(dest)?;
+            for (name, bytes) in files {
+                std::fs::write(dest.join(name), bytes)?;
+            }
+            Ok(())
+        };
+        match parent {
+            None => {
+                let id = new_id();
+                let dest = self.store_dir.join(&id);
+                let manifest = blocking({
+                    let dest = dest.clone();
+                    move || {
+                        write(&dest, &ejected.files)?;
+                        package::load_dir(&dest)
+                    }
+                })
+                .await;
+                let manifest = match manifest {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_dir_all(&dest).await;
+                        return Err(e);
+                    }
+                };
+                self.add(id, Source::Imported, None, manifest, dest).await
+            }
+            Some(parent) => {
+                let parent = canonical_dir(parent).await?;
+                let dest = blocking(move || {
+                    let dest = free_folder(&parent, &ejected.folder)?;
+                    write(&dest, &ejected.files)?;
+                    std::fs::write(dest.join("hivebuzz.d.ts"), SDK_TYPES)?;
+                    std::fs::write(dest.join("LEEME.md"), SDK_README)?;
+                    Ok(dest)
+                })
+                .await?;
+                self.link(dest).await
+            }
+        }
+    }
+
     // ---- Estado propio y avisos -----------------------------------------------------------------------
 
     /// Guarda en la base de datos el estado que cambió.

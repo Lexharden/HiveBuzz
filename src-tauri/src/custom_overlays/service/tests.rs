@@ -302,6 +302,29 @@ async fn the_bundled_templates_are_valid_and_can_be_used_as_is_or_in_a_folder() 
 }
 
 #[tokio::test]
+async fn a_built_in_overlay_can_be_duplicated_as_is_or_into_a_folder() {
+    let r = rig().await;
+    let def = crate::overlay_config::schema::find("leaderboard").expect("lb");
+    let cfg: serde_json::Map<String, serde_json::Value> = def.fields.iter().map(|f| (f.key.to_string(), f.default_value())).collect();
+    let eject = || crate::custom_overlays::eject::build("leaderboard", &cfg, "es").expect("copia");
+
+    let imported = r.svc.create_from_ejected(eject(), None).await.expect("importado");
+    assert_eq!((imported.source, imported.name.as_str()), (Source::Imported, "Top donadores (copia)"));
+    assert_eq!(imported.channels, ["leaderboard"]);
+    assert_eq!(imported.settings, def.fields.len());
+
+    let parent = r.tmp.path().join("mis-overlays");
+    std::fs::create_dir_all(&parent).expect("dir");
+    let linked = r.svc.create_from_ejected(eject(), Some(parent.clone())).await.expect("en carpeta");
+    assert_eq!(linked.source, Source::Linked);
+    for f in ["manifest.json", "index.html", "common.css", "hivebuzz.d.ts", "LEEME.md"] {
+        assert!(parent.join("leaderboard-copia").join(f).is_file(), "{f}");
+    }
+    let again = r.svc.create_from_ejected(eject(), Some(parent.clone())).await.expect("otra vez");
+    assert!(again.path.expect("ruta").ends_with("leaderboard-copia-2"));
+}
+
+#[tokio::test]
 async fn an_exported_package_can_be_imported_again() {
     let r = rig().await;
     let info = r.svc.create_from_template("lista-donadores", None).await.expect("crear");

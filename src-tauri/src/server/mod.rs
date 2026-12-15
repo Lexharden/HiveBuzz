@@ -8,7 +8,7 @@ pub mod api;
 mod auth;
 pub mod custom;
 pub mod oauth;
-mod pages;
+pub(crate) mod pages;
 pub mod tls;
 
 pub use auth::constant_time_eq;

@@ -204,6 +204,7 @@ pub fn run() {
             commands_custom::open_custom_overlay_folder,
             commands_custom::list_overlay_templates,
             commands_custom::create_custom_overlay_from_template,
+            commands_custom::eject_overlay,
             commands_custom::cancel_custom_overlay_jobs,
             commands_custom::add_custom_overlay_asset,
             commands::set_server_port,

@@ -163,6 +163,8 @@ async fn serves_the_entry_page_and_relative_files_with_the_security_headers() {
     assert!(lower.contains("connect-src 'self'"));
     // WebAssembly propio sí (decodificadores 3D), `eval` de JavaScript no.
     assert!(lower.contains("'wasm-unsafe-eval'"));
+    // Carátulas de Spotify (canales `nowplaying` y `songqueue`).
+    assert!(lower.contains("https://i.scdn.co"));
     assert!(!lower.replace("'wasm-unsafe-eval'", "").contains("unsafe-eval"));
     assert!(lower.contains("x-content-type-options: nosniff"));
     assert!(lower.contains("referrer-policy: no-referrer"));

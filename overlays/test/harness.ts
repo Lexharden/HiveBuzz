@@ -136,6 +136,14 @@ export const CUSTOM_TOKEN = "ab".repeat(32);
  * Carga una página de overlay personalizado como la serviría HiveBuzz en `/o/<token>/`. jsdom no descarga
  * `<script src="/sdk/v1/hivebuzz.js">`, así que el SDK se inserta en línea en su lugar.
  */
+/**
+ * Copia de un overlay integrado como overlay personalizado («Duplicar»): su página con el SDK y el estilo común
+ * en vez del núcleo incrustado, servida en la ruta de un overlay personalizado.
+ */
+export function loadEjected(id: string, opts: LoadOptions = {}): Page {
+  return loadCustomPage(pageHtml(id), opts);
+}
+
 export function loadCustom(body: string, opts: LoadOptions = {}): Page {
   const js = readFileSync(join(OVERLAYS_DIR, "common.js"), "utf8");
   return loadCustomPage(`<!doctype html><html><head><script>${js}</script></head><body><div id="hb-root"></div>${body}</body></html>`, opts);

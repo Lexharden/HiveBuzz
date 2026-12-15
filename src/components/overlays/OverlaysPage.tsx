@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, errorMessage, pickFile } from "../../lib/api";
+import { api, errorMessage, pickFile, pickFolder } from "../../lib/api";
 import { useUiChanged } from "../../lib/useUiChanged";
 import type { AppInfo, ConfigValue, CustomOverlay, OverlayConfig, OverlayDef } from "../../lib/types";
 import { Btn, Card, ErrorText, toast } from "../ui";
@@ -85,6 +85,35 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
       setError(errorMessage(e));
     }
   }
+  /**
+   * Duplica el overlay integrado como overlay personalizado (en una carpeta para editarlo, o importado) y lo
+   * selecciona. Antes se envían los cambios que aún esperan su turno: la copia lleva la configuración actual.
+   */
+  async function eject(id: string, inFolder: boolean) {
+    setError(null);
+    try {
+      const folder = inFolder ? await pickFolder(t("customOverlays.pickParent")) : null;
+      if (inFolder && !folder) return;
+      const pending = timers.current;
+      if (pending.size > 0) {
+        const patch: Partial<OverlayConfig> = {};
+        for (const [key, timer] of pending) {
+          clearTimeout(timer);
+          patch[key] = config[key];
+        }
+        pending.clear();
+        await api.setOverlayConfig(id, patch);
+      }
+      const o = await api.ejectOverlay(id, folder);
+      if (!alive.current) return;
+      setCustoms((l) => (l.some((x) => x.id === o.id) ? l : [...l, o]));
+      setSelected(o.id);
+      toast(t("overlays.ejected"));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   const url = info?.overlays.find((o) => o.id === selected)?.url;
   const httpsUrl = info?.overlays.find((o) => o.id === selected)?.httpsUrl ?? undefined;
 
@@ -273,6 +302,19 @@ export function OverlaysPage({ info }: { info: AppInfo | null }) {
             <Card>
               <SchemaForm fields={def.fields} config={config} onChange={change} />
             </Card>
+            {/* Las alertas no se pueden duplicar: sus reglas y sus archivos no llegan a un overlay personalizado. */}
+            {def.screen === undefined && (
+              <Card title={t("overlays.ejectTitle")} hint={t("overlays.ejectHint")}>
+                <div className="flex flex-wrap gap-2">
+                  <Btn title={t("overlays.ejectInFolderHint")} onClick={() => void eject(def.id, true)}>
+                    {t("overlays.ejectInFolder")}
+                  </Btn>
+                  <Btn title={t("overlays.ejectAsIsHint")} onClick={() => void eject(def.id, false)}>
+                    {t("overlays.ejectAsIs")}
+                  </Btn>
+                </div>
+              </Card>
+            )}
             <ErrorText error={error} />
           </>
         )}

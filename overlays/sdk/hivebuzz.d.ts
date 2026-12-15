@@ -126,6 +126,11 @@ declare namespace HiveBuzz {
   }
 
   interface StartOptions {
+    /**
+     * Solo en las copias de un overlay integrado («Duplicar como overlay personalizado»): con él, la configuración
+     * se aplica también como estilo común (variables `--hb-*`, anclaje, CSS personalizado), igual que en el original.
+     */
+    id?: string;
     /** Configuración del usuario. Llega al conectar y cada vez que la cambia (`first` = la primera vez). */
     onConfig?(config: Config, first: boolean): void;
     /** Estado guardado con `HB.state.set` (o `null`). Llega al conectar, antes que cualquier evento. */

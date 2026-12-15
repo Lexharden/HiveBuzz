@@ -10,13 +10,32 @@ carpeta para desarrollarlo (se recarga solo al guardar). Todo se gestiona en *Ov
 ## Crear tu overlay en 5 pasos
 
 1. **Parte de algo**: *Mis overlays → + Nuevo overlay → Desde una plantilla → Editar en carpeta…* copia una plantilla a
-   una carpeta tuya (con `hivebuzz.d.ts` para el autocompletado y una guía). O crea una carpeta con un `index.html`.
+   una carpeta tuya (con `hivebuzz.d.ts` para el autocompletado y una guía). O duplica un overlay integrado (ver
+   abajo), o crea una carpeta con un `index.html`.
 2. **Vincúlala** (si no lo hizo ya la plantilla): *Vincular carpeta…*. Desde ese momento HiveBuzz la vigila.
 3. **Edita** `index.html` y `manifest.json` con cualquier editor (VS Code, el Bloc de notas…). Al guardar, el overlay se
    recarga solo en la vista previa y en OBS.
 4. **Prueba** con el *Simulador* (regalos, follows, likes) sin estar en directo. Si el punto se pone amarillo, debajo de la
    vista previa sale el error del manifiesto.
 5. **Comparte**: *Exportar .hbo…* crea un paquete que cualquiera importa con *Importar archivo*.
+
+## Duplicar un overlay integrado
+
+Para cambiar algo más que el aspecto de un overlay integrado (para el aspecto basta su CSS personalizado, ver
+[overlays-css.md](overlays-css.md)), abre el overlay y usa *Duplicar como overlay personalizado*. La copia aparece en
+*Mis overlays* con tu configuración actual como predeterminada y se puede editar entera: HTML, CSS y JavaScript.
+*Duplicar en una carpeta…* la escribe en una carpeta tuya y la vincula, así que cada cambio que guardes se ve al momento.
+
+- La carpeta lleva `index.html` (la página del original, que carga el SDK), `common.css` (el estilo común: variables
+  `--hb-*`, tarjetas, anclaje), `manifest.json` (los ajustes del original), los tipos del SDK y una guía.
+- La página llama a `HB.start({ id: "…", … })`: con `id`, la configuración se aplica también como estilo común, igual
+  que en el original. Si lo quitas, el estilo queda en tus manos.
+- Es una copia del momento: las mejoras futuras del overlay integrado no le llegan.
+- Las fuentes de tu biblioteca no llegan a los overlays personalizados: el ajuste *Fuente* de la copia admite el nombre
+  de una fuente del sistema (o añade un ajuste `file` con `"accept": "font"`).
+- Tiene otra URL (la de los overlays personalizados): cámbiala en OBS si sustituye al original.
+- Las **alertas** no se pueden duplicar: reciben tus reglas y archivos de la biblioteca, que un overlay personalizado no
+  puede usar.
 
 ## Pedírselo a una IA (sin saber programar)
 

@@ -4,7 +4,8 @@
 //!   y no puede hablar con la API local (`/api/*`): el servidor principal no acepta sus tokens ni este el principal.
 //! - **Un token por overlay, en la ruta** (`/o/<token>/…`): así las rutas relativas del creador (`<img src="a.png">`)
 //!   funcionan sin pensar en autenticación, y cada petición dice de qué overlay es.
-//! - **Solo local:** la CSP no deja conectar ni cargar nada de fuera, salvo los avatares de TikTok y Twitch.
+//! - **Solo local:** la CSP no deja conectar ni cargar nada de fuera, salvo los avatares de TikTok y Twitch y las
+//!   carátulas de Spotify (canales `nowplaying` y `songqueue`).
 //! - **Solo lectura del directo:** recibe eventos y canales públicos (los que declara su manifiesto). Lo único que
 //!   puede escribir son sus propios datos: su estado (`{"type":"state","data":{…}}` por el WebSocket o
 //!   `PUT __state` si es grande) y sus archivos (`HB.files`: `__files/<nombre>`), siempre en su carpeta de datos.
@@ -56,11 +57,11 @@ pub const ASSETS_DIR: &str = "assets";
 const PROTOCOL_VERSION: u8 = 1;
 const SDK_VERSION: u8 = 2;
 
-/// Política de contenido de todo lo que sirve este servidor: nada de fuera salvo los avatares. `'wasm-unsafe-eval'`
+/// Política de contenido de todo lo que sirve este servidor: nada de fuera salvo los avatares y las carátulas. `'wasm-unsafe-eval'`
 /// deja compilar WebAssembly del propio overlay (decodificadores de modelos 3D) sin abrir `eval` de JavaScript.
 pub const CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
     img-src 'self' data: blob: https://*.tiktokcdn.com https://*.tiktokcdn-us.com https://*.tiktokcdn-eu.com \
-    https://*.ibyteimg.com https://*.byteimg.com https://static-cdn.jtvnw.net; \
+    https://*.ibyteimg.com https://*.byteimg.com https://static-cdn.jtvnw.net https://i.scdn.co https://*.spotifycdn.com; \
     media-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; \
     frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 

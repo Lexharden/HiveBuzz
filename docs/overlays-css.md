@@ -4,8 +4,8 @@ Cada overlay integrado (chat, regalos, top de donadores, top de likes, metas, al
 **CSS personalizado**. Lo que escribas ahí se aplica encima del estilo de fábrica, se ve al momento en la vista previa
 y en OBS, y viaja en los **temas** que exportes.
 
-Para cambiar el comportamiento (HTML o JavaScript propios), usa un **overlay personalizado**
-([overlays-sdk.md](overlays-sdk.md)). Los integrados no ejecutan código del usuario: comparten origen con la API local
+Para cambiar el comportamiento (HTML o JavaScript propios), duplícalo con *Duplicar como overlay personalizado* y
+edita la copia ([overlays-sdk.md](overlays-sdk.md#duplicar-un-overlay-integrado)). Los integrados no ejecutan código del usuario: comparten origen con la API local
 de HiveBuzz.
 
 ## Cómo se aplica

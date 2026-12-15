@@ -6,9 +6,9 @@ use std::sync::LazyLock;
 
 use crate::overlay_config::schema::{alert_screen_id, MAX_ALERT_SCREENS};
 
-const COMMON_CSS: &str = include_str!("../../../overlays/common.css");
+pub(crate) const COMMON_CSS: &str = include_str!("../../../overlays/common.css");
 pub(super) const COMMON_JS: &str = include_str!("../../../overlays/common.js");
-const MARKER: &str = "<!--HB_COMMON-->";
+pub(crate) const MARKER: &str = "<!--HB_COMMON-->";
 
 /// `(id, html)`. El id coincide con el de `overlay_config::schema::registry()`.
 const SOURCES: &[(&str, &str)] = &[
@@ -43,6 +43,12 @@ static RENDERED: LazyLock<HashMap<&'static str, String>> = LazyLock::new(|| {
 /// Textos de la página de alertas que identifican su pantalla.
 const ALERT_ID: &str = "id: \"alerts\"";
 const ALERT_CHANNEL: &str = "channel !== \"alerts\"";
+
+/// HTML original de un overlay (con el marcador del núcleo común sin sustituir), o `None` si no existe. Las
+/// pantallas de alertas 2.. no tienen página propia.
+pub(crate) fn source(id: &str) -> Option<&'static str> {
+    SOURCES.iter().find(|(i, _)| *i == id).map(|(_, html)| *html)
+}
 
 /// HTML listo de un overlay, o `None` si no existe.
 pub fn render(name: &str) -> Option<&'static str> {

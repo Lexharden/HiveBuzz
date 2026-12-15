@@ -356,7 +356,8 @@ window.HB = (function () {
         try {
           if (msg.type === "overlay") {
             if (msg.channel === configChannel && msg.data) {
-              if (!custom) applyStyle(msg.data);
+              // Los integrados, y sus copias como overlay personalizado (que conservan `id`), usan el estilo común.
+              if (!custom || opts.id) applyStyle(msg.data);
               if (opts.onConfig) opts.onConfig(msg.data, firstConfig);
               firstConfig = false;
             } else if (msg.channel === "fonts") {

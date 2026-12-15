@@ -562,6 +562,13 @@
     "listMaxItems": "up to {{count}}",
     "listMaxLen": "{{count}} characters per line",
     "fileNone": "No file",
+    "ejectTitle": "Duplicate as custom overlay",
+    "ejectHint": "Creates a copy of this overlay that you can fully edit (HTML, CSS and JavaScript), with your current settings. It is a snapshot: it does not receive future improvements of the original. Fonts from your library don't reach the copy: use a system font.",
+    "ejectInFolder": "Duplicate into a folder…",
+    "ejectInFolderHint": "Writes the copy into a folder of yours and links it: every change you save shows right away.",
+    "ejectAsIs": "Duplicate without a folder",
+    "ejectAsIsHint": "Keeps the copy inside HiveBuzz. To edit its code, export it or create the copy in a folder.",
+    "ejected": "Copy created in “My overlays”. Use its new URL in OBS.",
     "customCssHint": "Applied on top of the built-in style and included in themes. Useful classes: #hb-root (container), .hb-card (each card), .hb-row, .hb-who (name), .hb-avatar. Variables: --hb-accent, --hb-bg, --hb-fg, --hb-font, --hb-radius. Nothing loads from the internet except images.",
     "fileChosen": "{{ext}} file chosen",
     "fileChoose": "Choose file…",
@@ -1872,7 +1879,8 @@
         "noEntry": "The overlay page is missing: “{{file}}”.",
         "alreadyLinked": "That folder is already linked.",
         "noFolder": "The folder cannot be found.",
-        "openFolder": "Could not open the folder: {{detail}}"
+        "openFolder": "Could not open the folder: {{detail}}",
+        "ejectAlerts": "Alerts can't be duplicated as a custom overlay: they receive your rules and library files, which a custom overlay can't use."
       }
     }
   }

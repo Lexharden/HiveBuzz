@@ -130,6 +130,8 @@ export const api = {
   addCustomOverlayAsset: (id: string, key: string, path: string) => invoke<string>("add_custom_overlay_asset", { id, key, path }),
   cancelCustomOverlayJobs: () => invoke<void>("cancel_custom_overlay_jobs"),
   listOverlayTemplates: () => invoke<OverlayTemplate[]>("list_overlay_templates"),
+  /** Duplica un overlay integrado (no las alertas) como overlay personalizado, con su configuración actual. */
+  ejectOverlay: (id: string, folder: string | null) => invoke<CustomOverlay>("eject_overlay", { id, folder }),
   createCustomOverlayFromTemplate: (template: string, folder: string | null) =>
     invoke<CustomOverlay>("create_custom_overlay_from_template", { template, folder }),
   getOverlayConfig: (id: string) => invoke<OverlayConfig>("get_overlay_config", { id }),

@@ -3,6 +3,7 @@
 //! públicos del directo (eventos y canales de [`manifest::PUBLIC_CHANNELS`]) y guardan su propio estado; no pueden
 //! disparar reglas ni usar la API local.
 
+pub mod eject;
 pub mod manifest;
 pub mod package;
 pub mod service;

@@ -562,6 +562,13 @@
     "listMaxItems": "máximo {{count}}",
     "listMaxLen": "{{count}} caracteres por línea",
     "fileNone": "Ningún archivo",
+    "ejectTitle": "Duplicar como overlay personalizado",
+    "ejectHint": "Crea una copia de este overlay que puedes editar por completo (HTML, CSS y JavaScript), con tu configuración actual. Es una copia del momento: no recibe las mejoras futuras del original. Las fuentes de tu biblioteca no llegan a la copia: usa una del sistema.",
+    "ejectInFolder": "Duplicar en una carpeta…",
+    "ejectInFolderHint": "Escribe la copia en una carpeta tuya y la vincula: cada cambio que guardes se ve al momento.",
+    "ejectAsIs": "Duplicar sin carpeta",
+    "ejectAsIsHint": "Guarda la copia dentro de HiveBuzz. Para editar su código, expórtala o crea la copia en una carpeta.",
+    "ejected": "Copia creada en «Mis overlays». Usa su nueva URL en OBS.",
     "customCssHint": "Se aplica encima del estilo de fábrica y viaja en los temas. Clases útiles: #hb-root (contenedor), .hb-card (cada tarjeta), .hb-row, .hb-who (nombre), .hb-avatar. Variables: --hb-accent, --hb-bg, --hb-fg, --hb-font, --hb-radius. No carga nada de internet salvo imágenes.",
     "fileChosen": "Archivo {{ext}} elegido",
     "fileChoose": "Elegir archivo…",
@@ -1872,7 +1879,8 @@
         "noEntry": "Falta la página del overlay: «{{file}}».",
         "alreadyLinked": "Esa carpeta ya está vinculada.",
         "noFolder": "No se encuentra la carpeta.",
-        "openFolder": "No se pudo abrir la carpeta: {{detail}}"
+        "openFolder": "No se pudo abrir la carpeta: {{detail}}",
+        "ejectAlerts": "Las alertas no se pueden duplicar como overlay personalizado: reciben tus reglas y archivos de la biblioteca, que un overlay personalizado no puede usar."
       }
     }
   }
